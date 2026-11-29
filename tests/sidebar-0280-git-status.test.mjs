@@ -140,7 +140,10 @@ function statusSandbox(opts) {
     grab(src, 'function lruPut') + '\n' +
     STATUS_BLOCK + '\n' +
     grab(src, 'async function gitStatusImpl') + '\n' +
-    grab(src, 'async function interceptGitHandler') + '\n' +
+    grab(src, 'function selectedRemoteDirOf') + '\n' +
+      grab(src, 'function normalizeCachePath') + '\n' +
+      grab(src, 'function mirrorRootOf') + '\n' +
+      grab(src, 'async function interceptGitHandler') + '\n' +
     'return interceptGitHandler;'
   )(
     join, readdir, makeCtx(opts.sessionDir), requestTrust, denyRequest, writeJson, writeOk, readJsonBody,

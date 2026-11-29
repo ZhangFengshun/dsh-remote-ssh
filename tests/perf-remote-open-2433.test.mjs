@@ -108,7 +108,10 @@ function buildSandbox(opts) {
     if (opts.remoteError) return { ok: false, stdout: '', stderr: '', error: opts.remoteError, exitCode: 255 }
     return { ok: true, stdout: typeof opts.remoteOut === 'string' ? opts.remoteOut : '', stderr: '' }
   }
-  let ih = grab(src, 'async function interceptGitHandler')
+  let ih = grab(src, 'function selectedRemoteDirOf') + '\n' +
+      grab(src, 'function normalizeCachePath') + '\n' +
+      grab(src, 'function mirrorRootOf') + '\n' +
+      grab(src, 'async function interceptGitHandler')
   if (opts.mutateHandler) ih = opts.mutateHandler(ih)
   const built = new Function(
     'join', 'readdir', 'ctx', 'requestTrust', 'denyRequest', 'writeJson', 'writeOk', 'readJsonBody',
@@ -234,7 +237,13 @@ console.log('\nM. 变异负向控制（独立副本，工作树不动）：拿�
 {
   // M1：去掉 epoch 校验 → bump 后本应重取，却错误命中缓存
   const mut = (text) => text.replace('chit && chit.epoch === cepoch && Date.now() - chit.at <= GIT_STATUS_CACHE_TTL_MS', 'chit && Date.now() - chit.at <= GIT_STATUS_CACHE_TTL_MS')
-  check(mut(grab(src, 'async function interceptGitHandler')) !== grab(src, 'async function interceptGitHandler'), 'M1 变异有效（epoch 校验确实被移除）')
+  check(mut(grab(src, 'function selectedRemoteDirOf') + '\n' +
+      grab(src, 'function normalizeCachePath') + '\n' +
+      grab(src, 'function mirrorRootOf') + '\n' +
+      grab(src, 'async function interceptGitHandler')) !== grab(src, 'function selectedRemoteDirOf') + '\n' +
+      grab(src, 'function normalizeCachePath') + '\n' +
+      grab(src, 'function mirrorRootOf') + '\n' +
+      grab(src, 'async function interceptGitHandler'), 'M1 变异有效（epoch 校验确实被移除）')
   const sb = buildSandbox({ remote: true, remoteOut: remoteOut({ variant: 'v2', status: DIRTY }), mutateHandler: mut })
   const pk = keyOf({ id: 'p1', host: HOST, user: USER, keyPath: KEY })
   await call(sb.handler)

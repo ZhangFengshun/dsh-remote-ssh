@@ -120,7 +120,10 @@ function graphSandbox(opts) {
     grab(src, 'function sessionCwdFrom') + '\n' +
     grab(src, 'function gitContextOf') + '\n' +
     GRAPH_BLOCK + '\n' +
-    grab(src, 'async function interceptGitHandler') + '\n' +
+    grab(src, 'function selectedRemoteDirOf') + '\n' +
+      grab(src, 'function normalizeCachePath') + '\n' +
+      grab(src, 'function mirrorRootOf') + '\n' +
+      grab(src, 'async function interceptGitHandler') + '\n' +
     'return interceptGitHandler;'
   )(
     join, createHash, makeCtx(opts.sessionDir), requestTrust, denyRequest, writeJson, writeOk, readJsonBody,

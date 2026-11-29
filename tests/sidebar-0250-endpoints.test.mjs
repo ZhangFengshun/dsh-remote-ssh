@@ -317,7 +317,10 @@ function gitSandbox(opts) {
     grab(src, 'async function gitStatusImpl') + '\n' +
     grab(src, 'async function gitWorktreesImpl') + '\n' +
     grab(src, 'function gitContextOf') + '\n' +
-    grab(src, 'async function interceptGitHandler') + '\n' +
+    grab(src, 'function selectedRemoteDirOf') + '\n' +
+      grab(src, 'function normalizeCachePath') + '\n' +
+      grab(src, 'function mirrorRootOf') + '\n' +
+      grab(src, 'async function interceptGitHandler') + '\n' +
     'return interceptGitHandler;'
   )(
     join, existsSync, readFileSync, makeCtx(sessionDir), requestTrust, denyRequest, writeJson, writeOk, readJsonBody,
