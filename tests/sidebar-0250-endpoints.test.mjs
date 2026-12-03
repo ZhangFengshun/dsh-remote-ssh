@@ -200,6 +200,9 @@ function fsSandbox(opts) {
     'runPooled', 'invalidateRemoteCaches', 'settingsFace',
     PATH_HELPERS + '\n' + NEW_HELPERS + '\n' +
     // 2.4.29 起 fs 判定按"工作区根前缀"匹配：这几个真源码必须一起进沙箱（不 stub 判定逻辑）。
+    grab(src, 'let dshHomeFromContext = "";') + '\n' +
+  grab(src, 'function dshHomeDir') + '\n' +
+  grab(src, 'function legacyMirrorBaseDirs') + '\n' +
     grab(src, 'function mirrorBaseDir') + '\n' +
     grab(src, 'function isUnderMirrorBase') + '\n' +
     grab(src, 'function matchRemoteWorkspace') + '\n' +

@@ -46,7 +46,7 @@
 **一条命令安装**（无需 token、API Key 或额外配置）：
 
 ```bash
-dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.49
+dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.50
 ```
 
 安装后**重启 DSH**。`@zhangfengshun/dsh-remote-ssh` 必须在 bundles 列表中排在 `dsh-better-sidebar` **之后**。
@@ -276,6 +276,7 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 | **在会话目录里写的草稿/临时文件被无声推到远端（共享集群的项目目录）** | 写回桥对 agent 的 `write`/`edit` 是"落镜像 + 推远端"（issue #24 的护栏建议）。工作区可设 `writeBack: false` 整体关掉写回，或用 `writeBackExclude` 排除路径：镜像相对路径、支持 `*` / `**` / `?`，结尾带 `/` 视为目录前缀，例如 `["_patch/**", "*.log", "scratch/"]`。两者都**只影响写回**，`remote_ssh_push` 仍可手工把需要的东西推上去 |
 | **远程工作区里写/删的文件没落到远端，或报 `400 ENOENT … lstat '<镜像路径>'`；在**子目录**里开的会话尤其容易遇到** | **2.4.29 起已修复**。远程工作区的判定此前只认"正好放着 `.remote-ssh.json` 的那一级目录"（`readRemoteInfoSync` **不向上遍历**）：真实客户端总带有效 `sessionId`（会话 cwd = 镜像根）所以一直没暴露，但**会话在工作区子目录里启动**、或客户端带了**过期/未知 sessionId**（判定回退到请求里的 `path`）时会漏判 —— 漏判的后果是写/删**静默作用在本地镜像**上。2.4.29 起判定改为按**工作区根前缀**匹配（同时修掉"拿更深的路径当基准、远端路径少一段"的映射问题；`@` 文件引用补全同样受益）。另外，**镜像目录下但不属于任何已注册工作区**的路径现在**明确报错**（读写都报），不再当成本地路径去操作。升级到 **2.4.29** 并重启 DSH 即可 |
 | 命令卡住不返回 | 默认 120s 超时后自动丢弃会话（**超时不杀远端命令**）；长时任务用 `timeoutMs: 0`，随时可用 `remote_ssh_kill` 或按停止键取消 —— 两者都会 SIGHUP 远端进程组 |
+| 自定义 `DSH_HOME` 后，远程工作区镜像仍落在 `%USERPROFILE%\.dsh\remote-workspaces`（数据被拆到两个盘） | **2.4.50 起已修复**（issue #42）：镜像根改为跟随 DSH 数据根 —— 优先用宿主注入的 `profileContext.home`，其次读 `DSH_HOME`，都没有才回落 `~/.dsh`；终端 wrapper 目录一并跟随。**旧镜像目录仍然可用**（判定同时认新根与历史根，不会把老数据误判成本地路径），已建工作区保留各自记录的 `mirrorPath`、不会被搬动 |
 | 远程工作区根是多仓库父目录时，Git 面板空、没有仓库选择器 | **2.4.49 起已修复**（issue #40）：远程复刻了上游的「多仓库发现」——父目录本身不是仓库时，`git.status` 会额外扫描一次子目录（深度 ≤4 层、每层 ≤200、跳过 `.` 开头与 `node_modules`），把发现的仓库列进 `repositories`，客户端随即显示仓库选择器；选中后每个 `git.*` 都在该仓库上执行。发现结果缓存 60s，本身是仓库时**不产生额外往返** |
 | 远程图片 / PDF / 预览打开慢（约 190ms，反复打开同样慢） | **2.4.48 起已优化**：`/sidebar/file` 由「stat + base64 两条命令（2 个 RTT）」合并成**一条命令（1 个 RTT）**，并加字节缓存 + ETag —— 同一张图重复打开/重渲染直接 304（约 1–3ms）。首次打开也不再付 SSH 握手：插件启动 2s 后自动预热池化会话（`warmConnections: false` 或环境变量 `DSH_REMOTE_SSH_WARM=0` 可关闭） |
 | 点聊天里的**远端绝对路径**（`/home/…/a.md`）打不开，报 `stat: cannot statx '<root><root>/…'` | **2.4.47 起已修复（issue #39）**：`/sidebar/file` 此前把远端绝对路径当相对路径又拼了一次远端根。现在 `localToRemote()` 在唯一汇合点识别「入参本身已是远端绝对路径」（含 Windows 归一化过的 `\home\…` 形态）并原样下发；`/remote-ssh/write`、`/remote-ssh/upload` 一并受益 |

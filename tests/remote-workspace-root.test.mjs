@@ -80,9 +80,9 @@ const CANARY = join(ORPHAN, 'keepme.txt')
 // A. 纯函数
 // ---------------------------------------------------------------------------
 console.log('A. isUnderMirrorBase（镜像根之下的判定）')
-const helpers = new Function(['process', 'join', 'homedir', 'mirrorBaseDir', 'isUnderMirrorBase'].join(','),
+const helpers = new Function(['process', 'join', 'homedir', 'mirrorBaseDir', 'legacyMirrorBaseDirs', 'isUnderMirrorBase'].join(','),
   grab(src, 'function isUnderMirrorBase') + '\nreturn isUnderMirrorBase;')(
-  process, join, () => base, () => MIRROR_BASE, undefined)
+  process, join, () => base, () => MIRROR_BASE, () => [], undefined)
 check(helpers(MIRROR_BASE) === true, 'A1 镜像根本身 → true')
 check(helpers(WS_ROOT) === true, 'A2 工作区根 → true')
 check(helpers(join(WS_SUB, 'x.txt')) === true, 'A3 深层文件 → true')
@@ -118,6 +118,9 @@ function sandboxReal(opts) {
     grab(src, 'function readRemoteInfoSync'),
     grab(src, 'function matchRemoteWorkspace'),
     grab(src, 'function remoteWorkspaceForPath'),
+    grab(src, 'let dshHomeFromContext = "";') + '\n' +
+    grab(src, 'function dshHomeDir') + '\n' +
+    grab(src, 'function legacyMirrorBaseDirs') + '\n' +
     grab(src, 'function isUnderMirrorBase'),
     grab(src, 'function localToRemote'),
     grab(src, 'function readPathsField'),
@@ -254,7 +257,7 @@ check(/remoteBase = hit\.root;/.test(src) && /remoteBase = sessionHit\.root;/.te
 check(/isUnderMirrorBase\(raw\)/.test(src) && /ownerships\.indexOf\("mirror-orphan"\)/.test(src), 'C5 未注册镜像路径有明确报错分支（按每条路径判定）')
 check(/const matched = remoteWorkspaceForPath\(cwd\)/.test(src), 'C6 @ 引用补全同样用前缀匹配')
 check(/join\(mirrorBaseDir\(\), wsId\)/.test(src), 'C7 镜像目录构造与判定共用 mirrorBaseDir()')
-check(/function mirrorBaseDir\(\) \{\s*return join\(homedir\(\), "\.dsh", "remote-workspaces"\)/.test(src), 'C8 mirrorBaseDir 就是 ~/.dsh/remote-workspaces')
+check(/function mirrorBaseDir\(\) \{\s*return join\(dshHomeDir\(\), "remote-workspaces"\)/.test(src), 'C8 mirrorBaseDir 跟随 DSH 数据根（issue #42）')
 // 关键路径上不能再有"只精确匹配"的判定：窗口精确到 fs 处理器本体（到它后面第一个 async function 为止），
 // 这样既不会漏（旧写法用的是固定 4200 字符窗口），也不会把后面其它端点的注释算进来。
 const gateStart = src.indexOf('async function interceptFsHandler')

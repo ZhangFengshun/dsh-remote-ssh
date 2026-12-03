@@ -2,6 +2,33 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.50] — 2026-12-03
+
+### 修复：自定义 `DSH_HOME` 后，镜像目录仍落在 `%USERPROFILE%\.dsh`（issue #42）
+
+DSH 本体数据都在自定义的 `DSH_HOME`（例如 D 盘）下，但本插件建的远程工作区镜像仍然落在
+`C:\Users\<user>\.dsh\remote-workspaces` —— 数据被劈成两个盘。
+
+根因：`mirrorBaseDir()` 写死 `join(homedir(), ".dsh", "remote-workspaces")`，既没读宿主的
+`ctx.profileContext.home`，也没读 `DSH_HOME`；全插件唯一消费 `DSH_HOME` 的地方只有终端 wrapper 找 node。
+
+| 项 | 行为 |
+|---|---|
+| 解析顺序 | `profileContext.home`（宿主已按 DSH_HOME 算好）→ `DSH_HOME` → `~/.dsh` |
+| 镜像根 | `<DSH 数据根>/remote-workspaces`；新建工作区按它落盘 |
+| 终端 wrapper | 一并跟随 `<DSH 数据根>/remote-ssh`（不再往 `%USERPROFILE%` 写） |
+| 旧数据 | **不搬动**：已建工作区保留记录里的 `mirrorPath`；`isUnderMirrorBase()` 同时认新根与历史根，
+  旧镜像目录不会被误判成"普通本地路径"（那正是 #25 修掉的错位读写） |
+
+**验证**：
+
+- 新增 `tests/dsh-home-mirror.test.mjs`（**23 条**：解析顺序 / 空值回落 / 旧根兼容 / 兄弟目录不误伤 /
+  POSIX 与 Windows 差异 / 接线断言 / 变异负向控制）；
+- 新增 `scripts/verify-dsh-home-mirror.mjs`（**真机真实文件系统 10/10**：临时造 `%USERPROFILE%` 与两套根，
+  验证新根、旧根、ctx 覆盖 env、无 DSH_HOME 回落、大小写与前缀边界）；
+- 5 个既有测试的沙箱补注入（`dshHomeDir` / `legacyMirrorBaseDirs`）并更新 C8 断言到新语义；
+- 全量 **47 文件 / 2456 断言 / 0 失败**。
+
 ## [2.4.49] — 2026-11-29
 
 ### 修复：远程工作区根是多仓库父目录时，Git 面板发现不了子仓库（issue #40）

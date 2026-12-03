@@ -98,6 +98,9 @@ function fsSandbox(sessionDir) {
     grab(src, 'function sessionCwdFrom') + '\n' +
     // 2.4.29 起 fs 判定改走"按工作区根前缀匹配"，这几个真源码必须一起进沙箱。
     // settingsFace 的工作区列表为空 → 匹配不到任何工作区 → 行为与之前一致（一律本地分支）。
+    grab(src, 'let dshHomeFromContext = "";') + '\n' +
+  grab(src, 'function dshHomeDir') + '\n' +
+  grab(src, 'function legacyMirrorBaseDirs') + '\n' +
     grab(src, 'function mirrorBaseDir') + '\n' +
     grab(src, 'function isUnderMirrorBase') + '\n' +
     grab(src, 'function matchRemoteWorkspace') + '\n' +

@@ -111,6 +111,9 @@ function sandboxReal(opts) {
     grab(src, 'function readRemoteInfoSync'),
     grab(src, 'function matchRemoteWorkspace'),
     grab(src, 'function remoteWorkspaceForPath'),
+    grab(src, 'let dshHomeFromContext = "";') + '\n' +
+  grab(src, 'function dshHomeDir') + '\n' +
+  grab(src, 'function legacyMirrorBaseDirs') + '\n' +
     grab(src, 'function isUnderMirrorBase'),
     grab(src, 'function localToRemote'),
     grab(src, 'function readPathsField'),
