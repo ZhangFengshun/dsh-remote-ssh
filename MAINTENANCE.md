@@ -3,6 +3,57 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.51 发布实据（2026-12-07，issue #43：已保存连接可原地编辑）
+
+> §0 表格里那一行停在 2.4.44（原文保留）；2.4.45–2.4.50 的实据见 CHANGELOG 与各自的发布会话，本条是最新一条。
+
+**来源**：#43（`YuanMW969`）：服务器端口每次开机都变，但已保存的连接改不了端口，只能新建一条 ——
+而远程工作区、会话都挂在旧条目的 `id` 上，新建等于全部重建。
+
+**根因**：宿主 `saveProfile` 早就支持按 `id` 原地更新（`id: existing ? existing.id : 新 id`），缺的只有两处 ——
+客户端没有编辑入口；改完身份后旧身份的池化会话、六类缓存、以及镜像目录里的 `.remote-ssh.json`
+（内置终端 wrapper 的**唯一**连接来源，wrapper 读不到 settings）都没有跟着换。
+
+**改动**（commit `9e7b129`，9 文件 +461/−12）：
+
+- 客户端：卡片加「编辑」；表单带 `id` 回填（口令留空 = 沿用已存值）；标题/按钮随编辑态切换；
+  编辑态可「取消编辑」；点编辑自动滚到表单（`id="rssh-profile-form"` + `scrollIntoView`，带环境守卫）。
+- 宿主：`dropProfileRuntime(oldProfile)` —— 按旧 `profileKey` 精确匹配 + `旧key|角色` 前缀匹配，
+  `close()` 并删掉主 / `|git` 两条池化会话；清 `readCache` / `treeCache` / `bytesCache` / `gitStatusCache` /
+  `gitDiscoveryCache` / `remoteHomeCache` 六张表；`epoch+1` 兜漏钩子；单个会话 `close()` 抛错不中断。
+- 宿主：`saveProfile` 里 `identityChanged` 只比连接身份（host/port/user/认证方式/私钥/跳板机/口令），
+  端口比较归一成数字；变了才拆运行时 + `freshnessForgetProfile()` + 重写各镜像目录的 `.remote-ssh.json`
+  （每个工作区独立兜错，失败只告警不阻塞保存）。
+- `gitDiscoveryCache` 从 `apply()` 内上移到模块层（六张表里唯一在闭包里的，避免"加载期被调用"踩 TDZ）；
+  两个既有测试的沙箱随之补声明。
+
+**验证**：新增 `tests/profile-edit.test.mjs`（**92 条**，含 `identityChanged` / `dropProfileRuntime` 的
+行为测试、真跑 wrapper 截获 `spawn` argv 的端到端、变异控制）；全量 **48 文件 / 2548 断言 / 0 失败**；
+CI run `47842821484` success。
+
+**产物**：
+
+| 项 | 值 |
+| --- | --- |
+| npm tarball | shasum `ae9facb752ee6f3c2693f8d0372aaf196ed13899`，8 文件，334,422 B，解开 960,105 B |
+| `lib/index.js` SHA256 | `59C05874FD9FB633AA01EC9A599FC23CD647584A25A66B81FCA63020C2C97BE6`（仓库 = 发布包 = 安装后，三者逐字节一致） |
+| `lib/client.js` SHA256 | `78845A1B25B96B55B1A70CD1221E15E4488B7250117043F18297EDF9C2723AA2` |
+| tag / Release | `v2.4.51`（annotated，tag 对象 `4447515e…`，指向 `9e7b129`），Release 已建（Latest） |
+| 本地 profile | 已 `pnpm add` 到 2.4.51；**宿主未重启 → 运行中的进程仍是 2.4.50** |
+| 回帖 | issue #43 comment `7485608189` |
+
+**这次踩的坑（下轮照做）**：
+
+1. `git push` 走全局 `http.proxy=http://127.0.0.1:7897` 会 `SSL_ERROR_SYSCALL` / schannel 握手失败；
+   绕过代理直连有时能通，有时 `Connection reset` / `Couldn't connect`。可用的组合：主分支推送用
+   `git -c http.proxy= -c https.proxy= push`（本次一次成功）；tag 推送绕过代理连试 4 次全失败，
+   改回**带代理**一次成功。真到了都不通，再走 API 建 tag（`POST /git/tags` + `POST /git/refs`）。
+2. 往本地 profile `pnpm add` 时，其它依赖里有 GitHub Release 直链（`dsh-skill-mcp-panel` 的 `.tgz`）——
+   无代理会 `ETIMEDOUT` / `fetch failed`；设 `HTTPS_PROXY` / `HTTP_PROXY` 指向 7897 后 7.4 s 装完。
+3. 发布后包文档 `https://registry.npmjs.org/<pkg>` 可能仍给旧 `dist-tags`（本次轮询 2 分钟都显示 2.4.50），
+   但版本端点 `/2.4.51` 已 200、`npm view <pkg> dist-tags` 已是 2.4.51 —— 判断"是否真的发布成功"
+   要查版本端点或 `npm view`，别只看包文档就重发。
+
 ## 0. 当前状态（已验证）
 
 | 项目 | 状态 |
