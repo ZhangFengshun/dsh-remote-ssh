@@ -43,7 +43,9 @@ const DISCOVERY_BLOCK = (() => {
   const a = src.indexOf('const GIT_DISCOVERY_MAX_DEPTH')
   const b = src.indexOf('async function gitStatusRemote')
   if (a < 0 || b < 0) throw new Error('找不到多仓库发现块')
-  return src.slice(a, b)
+  // 缓存表在 2.4.51 上移到了模块层（连接身份失效时 `dropProfileRuntime()` 要能清它），
+  // 切片里不再包含声明 —— 沙箱补一份同名声明即可（真实代码用的是模块层那一份）。
+  return 'const gitDiscoveryCache = new Map();\n' + src.slice(a, b)
 })()
 
 // ─────────────────────── A. 解析 / 过滤 ───────────────────────

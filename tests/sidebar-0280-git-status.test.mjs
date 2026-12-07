@@ -134,6 +134,8 @@ function statusSandbox(opts) {
     // 性能 t3：status 走 5s TTL + epoch 缓存 —— 用真实源码切片（cacheEpoch 引用的
     // 模块级 cacheEpochs 在沙箱里新建一份，互不串扰）
     'const cacheEpochs = new Map();\n' +
+    // 多仓库发现的缓存表在 2.4.51 上移到模块层（身份失效要能清），STATUS_BLOCK 切片里不再有它
+    'const gitDiscoveryCache = new Map();\n' +
     grab(src, 'function profileKey') + '\n' +
     grab(src, 'function cacheEpoch') + '\n' +
     grab(src, 'function lruGet') + '\n' +

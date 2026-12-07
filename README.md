@@ -46,7 +46,7 @@
 **一条命令安装**（无需 token、API Key 或额外配置）：
 
 ```bash
-dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.50
+dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.51
 ```
 
 安装后**重启 DSH**。`@zhangfengshun/dsh-remote-ssh` 必须在 bundles 列表中排在 `dsh-better-sidebar` **之后**。
@@ -67,7 +67,7 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 
 **三步上手**
 
-1. **设置 → 远程连接** → 添加连接（主机 / 端口 / 用户 / 密钥）→ 点「测试连接」验证；已有 `~/.ssh/config` 可直接一键导入
+1. **设置 → 远程连接** → 添加连接（主机 / 端口 / 用户 / 密钥）→ 点「测试连接」验证；已有 `~/.ssh/config` 可直接一键导入。**已保存的连接点卡片上的「编辑」就能改**（端口每次开机都变、换了私钥都常见）——连接 `id` 不变，挂在它下面的工作区与会话继续沿用，不用重建
 2. **添加工作区** → 选「选择远程目录…」→ 选连接 → 浏览并选择远程目录（该目录会成为原生 DSH 工作区）；目录还不存在时点「📁 新建目录」就地创建（本地 / 远程 tab 均支持），创建后自动进入新目录
 3. 进入该工作区会话：内置「文件」页签直接显示远程文件（编辑保存直写远程），「终端」页签自动 SSH 到该工作区的**远程目录**（仅密钥认证）
 
@@ -237,6 +237,7 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 
 | 现象 | 原因与解法 |
 | --- | --- |
+| 已保存的连接改不了端口 / 私钥，只能新建一条，而新建之后工作区、会话全都要重来（服务器端口每次开机都变时尤其难受） | **2.4.51 起已支持原地编辑**（issue [#43](https://github.com/ZhangFengshun/dsh-remote-ssh/issues/43)）：设置 → 远程连接 → 卡片上的「编辑」→ 改完点「保存修改」。连接 `id` 不变，工作区、会话、镜像目录继续沿用；改端口后内置终端也能连上（镜像里的 `.remote-ssh.json` 会同步重写）。口令框留空 = 沿用已存口令 |
 | 「测试连接」报 `Permission denied (publickey)` | ① 私钥**带口令**：插件以批处理模式运行（`BatchMode=yes`），无法交互输口令——先用 `ssh-add` 加载，或去掉密钥口令；② Windows host 且用户在 Administrators 组时，公钥须写入 `C:\ProgramData\ssh\administrators_authorized_keys`；③ 用户名的写法（`user` / `.\user` / `user@domain`）要与手动连接一致 |
 | 从 git-bash 启动 `dsh web` 后密钥认证失败 | 2.3.9 起已修复：Windows 下 ssh 解析固定为系统 OpenSSH 绝对路径（此前会误用 Git 自带的 MSYS2 ssh） |
 | 侧边栏文件页签显示「这类内容还没有可用的查看方式。」 | `dsh-better-sidebar` 主机半边未加载：0.18.1 / 0.19.0 / 0.19.1 在 DSH Desktop 上会因 `SessionLogOffset` 运行时导入失败——降到 0.18.0 或使用修复版（上游 PR [#641](https://github.com/omdsh-dev/DSH-better-sidebar/pull/641)） |
