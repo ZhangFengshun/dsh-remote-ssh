@@ -139,6 +139,7 @@ function grab(marker) {
     const remoteHomeCache = new Map()
     const code = [
       grab('function profileKey(p)'),
+      src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')), // Windows 远程支持整块 helper（沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX 分支）
       'const cacheEpochs = new Map();',
       grab('function cacheEpoch(pk)'),
       grab('function dropProfileRuntime(oldProfile)'),

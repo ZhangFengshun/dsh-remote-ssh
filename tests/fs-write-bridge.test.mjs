@@ -159,7 +159,10 @@ console.log('C · 接线')
   check(/const hit = findMirrorRoot\(absPath\);\s*\n\s*if \(!hit\) return;/.test(src), '非镜像路径直接返回（本地工作区零影响）')
   check(/await remoteWriteFileChunked\(runPooled, p, remoteFile, content\)/.test(src), '走 remoteWriteFileChunked 定向写该文件（小文件内部仍走 remoteWriteFile，>4 MiB 分块）')
   check(/"mkdir -p " \+ shellQuotePath\(remoteDir\)/.test(src), '写前 mkdir -p 远端父目录（新目录里的新文件）')
-  check(/await runPooled\(p, "mkdir -p/.test(src) && /await remoteWriteFileChunked/.test(src), '两步都在同一池化会话（连接复用）')
+  // mkdir 与分块写都经同一个 runPooled（POSIX 下即同一条池化会话）。Windows 远程分支只换了命令文本，
+  // 仍由 runPooled 分流到一次性连接 —— 所以按「mkdir -p 分支 + runPooled」对拍，而不是拿命令开头硬匹配。
+  check(/await runPooled\(p, \(await isWinRemote\(p\)\) \? winMkdirP\(remoteDir\) : "mkdir -p " \+ shellQuotePath\(remoteDir\)/.test(src) &&
+    /await remoteWriteFileChunked\(runPooled, p, remoteFile, content\)/.test(src), '两步都在同一池化会话（连接复用）')
   check(/本地镜像已写入/.test(src), '推送失败时的告警文案说明本地已写入')
   check(!/remoteSyncUp\(/.test(grab('async function mirrorWriteToRemote')), '不调用整镜像 push（避免用旧镜像覆盖远端其它文件）')
 }
@@ -172,7 +175,8 @@ console.log('C · 接线')
 // ---------------------------------------------------------------------------
 const chunkApi = new Function(
   'dirname', 'join', 'existsSync', 'readFileSync', 'MAX_BYTES', 'shellQuotePath', 'invalidateRemoteCaches', 'syncErrText', 'remoteWriteFile',
-  grab('function remoteWriteFileChunked') + '\n' + grab('function globToRegExp') + '\n' + grab('function matchAnyGlob') +
+  // Windows 远程支持整块 helper（沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX 分支）
+  src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')) + '\n' + grab('function remoteWriteFileChunked') + '\n' + grab('function globToRegExp') + '\n' + grab('function matchAnyGlob') +
   '\nreturn { remoteWriteFileChunked, globToRegExp, matchAnyGlob };'
 )(
   (await import('node:path')).dirname,

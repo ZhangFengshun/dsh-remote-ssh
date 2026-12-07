@@ -65,6 +65,9 @@ const PATH_HELPERS = [
   grab(src, 'function unresolvedPathMessage')
 ].join('\n')
 
+// Windows 远程支持的整块 helper：沙箱里没有 subprocess → isWinRemote 恒为 false，断言走的仍是 POSIX 分支。
+const WIN_BLOCK = src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 ====='))
+
 const helpersModule = new Function(NEW_HELPERS + '\nreturn { creatableFileNameProblem, isoWithOffset, parseBlamePorcelain, parseWorktreeList, countStatusEntries, posixPathIdentity, localPathIdentity, firstIllegalNameChar, RESERVED_FILE_NAMES };')()
 const {
   creatableFileNameProblem, isoWithOffset, parseBlamePorcelain, parseWorktreeList,
@@ -198,7 +201,7 @@ function fsSandbox(opts) {
     'ctx', 'requestTrust', 'denyRequest', 'writeJson', 'writeOk', 'readJsonBody',
     'readRemoteInfoSync', 'localSearchFiles', 'getProfile', 'localToRemote', 'shellQuotePath',
     'runPooled', 'invalidateRemoteCaches', 'settingsFace',
-    PATH_HELPERS + '\n' + NEW_HELPERS + '\n' +
+    PATH_HELPERS + '\n' + WIN_BLOCK + '\n' + NEW_HELPERS + '\n' +
     // 2.4.29 起 fs 判定按"工作区根前缀"匹配：这几个真源码必须一起进沙箱（不 stub 判定逻辑）。
     grab(src, 'let dshHomeFromContext = "";') + '\n' +
   grab(src, 'function dshHomeDir') + '\n' +
@@ -313,7 +316,7 @@ function gitSandbox(opts) {
     'join', 'existsSync', 'readFileSync', 'ctx', 'requestTrust', 'denyRequest', 'writeJson', 'writeOk', 'readJsonBody',
     'matchRemoteWorkspace', 'readRemoteInfoSync', 'getProfile', 'localToRemote', 'runGitLocal', 'runGitRemote',
     'invalidateRemoteCaches', 'freshnessForgetProfile', 'wrapperDir',
-    PATH_HELPERS + '\n' + NEW_HELPERS + '\n' +
+    PATH_HELPERS + '\n' + WIN_BLOCK + '\n' + NEW_HELPERS + '\n' +
     grab(src, 'function sessionCwdFrom') + '\n' +
     grab(src, 'function parsePorcelainZ') + '\n' +
     grab(src, 'function parseLogLines') + '\n' +

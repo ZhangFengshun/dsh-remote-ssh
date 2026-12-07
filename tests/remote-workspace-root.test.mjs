@@ -47,6 +47,9 @@ const PATH_HELPERS = [
   grab(src, 'function unresolvedPathMessage')
 ].join('\n')
 
+// Windows 远程支持的整块 helper：沙箱里没有 subprocess → isWinRemote 恒为 false，断言走的仍是 POSIX 分支。
+const WIN_BLOCK = src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 ====='))
+
 // 0.25.0 新端点的纯函数是**连续一段**且无外部依赖（fs.createFile 的远程分支要用 creatableFileNameProblem 等）
 const NEW_HELPERS = (() => {
   const a = src.indexOf('// ---- better-sidebar 0.25.0 新端点的纯函数')
@@ -115,6 +118,7 @@ function sandboxReal(opts) {
   const sandboxSrc = [
     NEW_HELPERS,
     PATH_HELPERS,
+    WIN_BLOCK,
     grab(src, 'function readRemoteInfoSync'),
     grab(src, 'function matchRemoteWorkspace'),
     grab(src, 'function remoteWorkspaceForPath'),

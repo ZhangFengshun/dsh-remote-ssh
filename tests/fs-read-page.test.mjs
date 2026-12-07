@@ -116,6 +116,7 @@ console.log('\nB. remoteReadPageForSidebar（真实现 + 伪造 SSH 出口）')
     grab(SRC, 'function parseStatFrame('),
     grab(SRC, 'function statFrameSnippet('),
     grab(SRC, 'function errSnippet('),
+    SRC.slice(SRC.indexOf('// ===== Windows 远程支持 ====='), SRC.indexOf('// ===== Windows 远程支持结束 =====')), // Windows 远程支持整块 helper（沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX 分支）
     grab(SRC, 'function buildReadPageCommand('),
     grab(SRC, 'async function remoteReadPageForSidebar'),
   ].join('\n')
