@@ -54,6 +54,50 @@ CI run `47842821484` success。
    但版本端点 `/2.4.51` 已 200、`npm view <pkg> dist-tags` 已是 2.4.51 —— 判断"是否真的发布成功"
    要查版本端点或 `npm view`，别只看包文档就重发。
 
+### 2.4.52 发布实据（2026-12-08，issue #44 / PR #45：远端是 Windows 时可用）
+
+**来源**：#44 与 PR #45 同一人（`veteranSalute`）。Windows Server 的 OpenSSH 服务默认 shell 是 cmd.exe，池化会话
+`ssh <host> bash` 建不起来，所有 POSIX 命令全部失效（`bash` 不存在、`2>/dev/null` → `\dev\nul`）。
+
+**处理方式**：合并 PR（保留作者身份，merge commit `2abc3aa`），再由维护者补 review 中发现的三处漏改（commit
+`86213fe`）。**这是本仓第一次合入外部 PR**；合并前先在独立 worktree 跑全量，才发现 PR 自带的绿灯是假的。
+
+**PR 的做法**（保留）：`echo __DSH_PROBE__%OS%__` 探测（cmd 展开 `%OS%`、POSIX 原样回显）→ 按连接缓存、
+**失败不缓存**、`dropProfileRuntime()` 里清；`runPooled` 对 Windows 改走一次性 `runRemote`；命令统一
+`powershell -EncodedCommand`（UTF-16LE → 纯 ASCII 命令行）；输出 UTF-8 + LF，帧与 POSIX 同构；`sync`/`push` 显式拒绝。
+
+**补的三处漏改**（症状都是「文件面板能读、不能存」）：
+
+| 位置 | 原状 | 修法 |
+| --- | --- | --- |
+| 侧边栏编辑器保存（`handleRemoteWrite` self-save 分支） | `base64 -d >` | 复用 `winWriteFullScript` |
+| `streamRemoteUpload` | `cat > target` | 新增 `winUploadScript`：stdin 逐块 Read/Write，81920 B，恒定内存 |
+| `remoteMtimeInfo` | `stat -c'%s %Y'`（`mtimeMs` 恒 0） | `__DSH_ST__` 帧 + `parseStatFrame` |
+
+**验证**：PR 自带 `tests/windows-remote.test.mjs` 102 条；新增 `tests/windows-remote-followup.test.mjs` **24 条**；
+4 个既有测试补 Windows helper 注入（`unicode-names` / `remote-abs-path` / `sidebar-write-route` / `fs-write-bridge`）；
+`isWinRemote(` 计数断言 27 → 30；全量 **50 文件 / 2675 断言 / 0 失败**；CI `47962540858` success。
+
+**产物**：
+
+| 项 | 值 |
+| --- | --- |
+| npm tarball | shasum `504d9c75805b0abe6ea7951bceae2d8f2f29ef72`，8 文件，344,874 B，解开 991,045 B |
+| `lib/index.js` SHA256 | `34933E166117B4F1D6177ABAF155656450BE3A25FFF60AC2409A59AA039D36B5`（仓库 = 发布包 = 安装后，三方逐字节一致） |
+| `lib/client.js` SHA256 | `37986F4BAAC3CA5C728EEE4B1CF798AF0D5AADC9C90687523D793973DA1ECE01` |
+| 提交 | `2abc3aa`（merge PR #45）+ `86213fe`（补三处） |
+| tag / Release | `v2.4.52`（annotated，tag 对象 `2f8d13c9…`），Release Latest |
+| 本地 profile | 已 `pnpm add` 到 2.4.52；**宿主未重启 → 运行中的进程仍是 2.4.50**（2.4.51/2.4.52 均未生效） |
+| 回帖 | issue #44 comment `7502084035`；PR #45 comment `7502090152` |
+
+**这轮学到的一条（重要）**：**"CI 绿" ≠ "本机能跑"**。`run-all.mjs` 把 SKIP 单独统计，而 `unicode-names.test.mjs`
+依赖 WSL（GitHub 的 Windows runner 没有）→ 它在 CI 上是 SKIP 而非 FAIL，于是 PR 里那处
+`ReferenceError`（缺 Windows helper 注入）永远不会让 CI 变红。合并外部 PR 前必须在本地跑一次全量并**看 SKIP 行**。
+
+**发布流程这轮顺的地方**：npm 发布后包文档（packument）约 1 分钟才可见（`/2.4.52` 版本端点先 404 后 200、
+`latest` 先是旧值），以版本端点 + `dist-tags` 为准；`git push` 仍需在「带代理 / 绕代理」之间交替重试（本轮
+主分支第 2 次成、tag 第 2 次成）；`pnpm add` 到本地 profile 需 `HTTPS_PROXY` 指向 7897（本轮 87 s）。
+
 ## 0. 当前状态（已验证）
 
 | 项目 | 状态 |
