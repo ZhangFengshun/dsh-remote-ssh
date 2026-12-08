@@ -63,7 +63,10 @@ const upSrc = grab('async function remoteSyncUp')
 const upIdx = src.indexOf('async function remoteSyncUp(')
 const regionEnd = src.indexOf(upSrc, upIdx) + upSrc.length
 const syncRegion = src.slice(constStart, constEnd) + '\n' + src.slice(paxConstStart, paxConstEnd) + '\n' +
-  grab('function resolveSyncPaxPref') + '\n' + src.slice(regionStart, regionEnd)
+  grab('function resolveSyncPaxPref') + '\n' + src.slice(regionStart, regionEnd) + '\n' +
+  // Windows 远程支持整块 helper：remoteSyncDown / remoteSyncUp 里新增了 `await isWinRemote(p)` 守卫，
+  // 沙箱里没有 subprocess → isWinRemote 恒为 false，断言仍走 POSIX 分支（PR #45 漏了这个文件）。
+  src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 ====='))
 if (constStart < 0 || paxConstStart < 0 || regionStart < 0 || regionEnd <= regionStart) {
   console.log('  ✗ FAIL: 未能抽出同步实现区'); process.exit(1)
 }

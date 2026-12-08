@@ -101,6 +101,7 @@ function makeEnv(overrides = {}) {
     'runPooled', 'buildReadPageCommand', 'parseStatFrame', 'shellQuotePath',
     'invalidateRemoteCaches', 'freshnessForget', 'wrapperDir', 'writeFileSync',
     'remoteMtimeInfo', 'REMOTE_WRITE_LIMIT', 'Buffer',
+    src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')) + '\n' + // 2.4.52：保存分流要 isWinRemote
     grab(src, 'function detectRemoteTextFormat') + '\n' + grab(src, 'function encodeRemoteText') + '\n' +
     grab(src, 'async function handleRemoteWrite') + '\nreturn { handleRemoteWrite };'
   )(
@@ -285,6 +286,7 @@ async function call(env, method = 'POST') {
     'runPooled', 'buildReadPageCommand', 'parseStatFrame', 'shellQuotePath',
     'invalidateRemoteCaches', 'freshnessForget', 'wrapperDir', 'writeFileSync',
     'remoteMtimeInfo', 'REMOTE_WRITE_LIMIT', 'Buffer',
+    src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')) + '\n' + // 2.4.52：保存分流要 isWinRemote
     grab(src, 'function detectRemoteTextFormat') + '\n' + grab(src, 'function encodeRemoteText') + '\n' +
     noGate + '\nreturn { handleRemoteWrite };'
   )(

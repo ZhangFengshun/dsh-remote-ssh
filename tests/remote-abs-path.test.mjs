@@ -145,6 +145,7 @@ function sidebarFileHarness() {
     'matchRemoteWorkspace', 'readRemoteInfoSync', 'getProfile', 'localToRemote', 'runPooled',
     'buildReadPageCommand', 'parseStatFrame', 'shellQuotePath', 'invalidateRemoteCaches', 'freshnessForget',
     'wrapperDir', 'writeFileSync', 'remoteMtimeInfo', 'REMOTE_WRITE_LIMIT', 'Buffer',
+    src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')) + '\n' + // 2.4.52：handleRemoteWrite 里新增了 isWinRemote 分流，沙箱需要这份 helper
     grab('function detectRemoteTextFormat') + '\n' + grab('function encodeRemoteText') + '\n' +
     grab('async function handleRemoteWrite') + '\nreturn handleRemoteWrite;'
   )(

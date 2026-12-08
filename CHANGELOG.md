@@ -2,6 +2,48 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.52] — 2026-12-08
+
+### 新增：远端是 Windows（OpenSSH 默认 shell = cmd.exe）时可用 —— 来自 PR #45（issue #44）
+
+感谢 **@veteranSalute**：issue #44 与 PR #45 是同一人，从现象、根因到实现与自测（真机 Windows 远端）都写得很完整。
+本版是那个 PR 合入（`2abc3aa`）+ 我在 review 中发现的三处漏改。
+
+池化会话一直是 `ssh <host> bash` + POSIX 哨兵协议，所有远端命令都假设 GNU 工具集；Windows 的 OpenSSH 服务默认用
+`cmd.exe` 执行，`bash` 根本不存在，`2>/dev/null` 还会被解析成 `\dev\nul`。
+
+| 项 | 行为 |
+|---|---|
+| 平台探测 | 首次使用发 `echo __DSH_PROBE__%OS%__`：cmd 会展开 `%OS%`（`Windows_NT`），POSIX shell 原样回显，所以不必预先知道远端系统。结果按连接缓存；**连不上不缓存**（一次瞬时失败不能让整条连接在本次宿主运行里都走错分支）；`dropProfileRuntime()` 里清掉 |
+| 通道 | `runPooled` 对 Windows 远程改走一次性 `runRemote`（建不起 bash 池化会话），`timeoutMs` / `signal` 原样透传，返回形状与池化路径一致 |
+| 命令 | 统一 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <base64>`（UTF-16LE 编码，整条命令行纯 ASCII，不受 cmd/ssh 两层引号与代码页影响）；输出强制 UTF-8 + LF，**帧格式与 POSIX 分支同构**，解析端不改 |
+| 拒绝项 | `sync` / `push` 显式拒绝并说明（tar-over-ssh 依赖 GNU tar 与 POSIX shell）——宁可不用，也不做半吊子同步去损坏镜像 |
+
+### review 中补的三处（否则「文件面板能读、不能存」）
+
+| 位置 | 问题 | 修法 |
+|---|---|---|
+| 侧边栏编辑器保存 | self-save 分支仍是 `base64 -d >` | 复用 `winWriteFullScript`（stdin base64 → `WriteAllBytes`） |
+| 流式上传 | `streamRemoteUpload` 仍是 `cat > target` | 新增 `winUploadScript`：PS 从 stdin 逐块 `Read`/`Write`（81920 字节，恒定内存，不做 base64 膨胀） |
+| `remoteMtimeInfo` | 仍是 `stat -c'%s %Y'`，保存后读不到 mtime（返回 `mtimeMs: 0`） | 走 `__DSH_ST__` 帧，复用 `parseStatFrame` |
+
+### 已知限制（与 PR 正文一致，如实记录）
+
+- 每条命令一次一次性连接（不复用连接）——文件树逐层列举会比 POSIX 远端慢；
+- Git 面板（`git.*`）仍是 POSIX 脚本，未适配；`sync` / `push` 显式拒绝；
+- 只识别默认 shell 为 **cmd.exe** 的远端；默认 shell 是 PowerShell 时 `%OS%` 不展开，会被当成 POSIX；
+- 「停止」只断开本地 ssh，不保证终止远端进程；批量列举没按 Windows 命令行长度分块（估算 20–28 层会撞 32,767 上限）。
+
+**验证**：
+
+- PR 自带 `tests/windows-remote.test.mjs`（102 条：脚本生成器形状、帧解析、假 runner 行为、接线、变异控制），
+  但它**没给 `unicode-names.test.mjs` 的沙箱补 Windows helper** → 该文件 `ReferenceError` 崩溃（首次贡献者，PR 的 CI 是
+  `action_required` 没跑）。补掉后全量 49 文件 / 2651 断言全绿；
+- 新增 `tests/windows-remote-followup.test.mjs`（**24 条**）：上传脚本解回 base64 断言（stdin 读字节 / 81920 分块 /
+  单引号转义 / 失败写 stderr）、`remoteMtimeInfo` 三种返回值的行为对照（含 POSIX 分支不许被顶掉）、三处调用点分流形状、
+  以及"删掉分流必须变红"的变异控制；同时给 4 个既有测试的沙箱补注入并把 `isWinRemote(` 的计数断言 27 → 30；
+- 全量 **50 文件 / 2675 断言 / 0 失败**。
+
 ## [2.4.51] — 2026-12-07
 
 ### 新增：已保存的连接可以直接改（换端口 / 换用户 / 换私钥），工作区与会话不用重建（issue #43）

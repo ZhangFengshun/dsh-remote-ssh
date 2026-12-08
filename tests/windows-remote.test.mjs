@@ -343,7 +343,7 @@ console.log('\nC. 真实函数 + 假 runner')
 // ───────────────────────── D. 接线与文档 ─────────────────────────
 console.log('\nD. 接线与文档')
 const winCalls = (src.match(/isWinRemote\(/g) || []).length
-check(winCalls === 27, 'D1 isWinRemote( 在 lib/index.js 里出现 27 次（定义 1 + 命令点 26），实际 ' + winCalls)
+  check(winCalls === 30, 'D1 isWinRemote( 在 lib/index.js 里出现 30 次（定义 1 + 命令点 26 + 补漏 3：侧边栏保存 / 流式上传 / remoteMtimeInfo），实际 ' + winCalls)
 {
   const rp = grab(src, 'async function remoteReadFile')
   check(rp.includes('buildStatCommand(path, win)') && rp.includes('buildReadCommand(path, isRaw, win)') && rp.includes('buildReadCommand(path, false, win)'),

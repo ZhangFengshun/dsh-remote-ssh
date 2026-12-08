@@ -321,7 +321,7 @@ const { existsSync } = await import('node:fs')
 const guardSrc = src.slice(
   src.indexOf('function freshnessFile(stateDir)'),
   src.indexOf('/**\n * 把 glob 模式转成锚定')
-)
+) + '\n' + src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 ====='))
 if (!guardSrc) throw new Error('护栏 B 的代码未找到（freshnessFile … freshnessVerdict）')
 const guardApi = new Function(
   'join', 'readFileSync', 'writeFileSync', 'mkdirSync', 'shellQuotePath', 'syncErrText',
