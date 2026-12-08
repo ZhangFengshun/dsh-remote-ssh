@@ -50,7 +50,8 @@ if (constStart < 0 || regionStart < 0 || regionEnd <= regionStart) {
   console.log('  ✗ FAIL: 未能抽出同步实现区（常量 + syncErrText … remoteSyncUp）')
   process.exit(1)
 }
-const syncRegion = src.slice(constStart, constEnd) + '\n' + src.slice(paxConstStart, paxConstEnd) + '\n' + paxPrefSrc + '\n' + src.slice(regionStart, regionEnd)
+const syncRegion = src.slice(constStart, constEnd) + '\n' + src.slice(paxConstStart, paxConstEnd) + '\n' + paxPrefSrc + '\n' + src.slice(regionStart, regionEnd) +
+  '\n' + src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')) // Windows 远程支持整块 helper（沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX 分支）
 const downSrc = grab('async function remoteSyncDown')
 const upSrcOnly = upSrc
 // 用**真实**的 shellQuote（而不是测试自己的近似实现）：issue #22 恰恰是"引号该不该加"的问题，

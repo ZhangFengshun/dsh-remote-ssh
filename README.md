@@ -230,6 +230,8 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 | dsh-better-sidebar | **0.28.0 – 0.28.2**（实测 0.28.2） | ✅ **2.4.32 / 2.4.42 起适配**：0.28.0 的派发表从 42 → 43 个方法，唯一新增的 **`git.graph`（提交图分页）** 已接管（含 sha256 快照游标、`graph-stale` 409 / `graph-limit` 400）；**0.28.2 又新增 `git.history`**（提交图分支数超上限时的分页历史兜底）→ **2.4.42 起接管**（前后各取一次「全量 refs + HEAD + shallow」快照算指纹，远端仍是每页 2 次 SSH 往返）。不接管它时，远程工作区里客户端翻历史会读**本地镜像**那份仓库（upstream-drift 2026-11-02 报红的原因）。已接管的 **`git.status`** 补齐 0.28.0 的新形状（`upstream`/`ahead`/`behind`/`detached`/`operation` + 条目级 `staged`/`unstaged` 行数 + 2000 条截断），远端一条脚本一次 SSH 往返取齐。`fs.*` 10 项、`/sidebar/file`、`open.external` 与 0.26.1 **逐字节相同**，无需改动 |
 | dsh-better-sidebar | **未安装 / 加载失败** | ✅ **2.4.18 起可正常启动**（不再阻塞 `web boot`，见[安装](#安装)）：设置页「远程连接」、模型工具、远程终端、`@` 补全照常；⚠️ 「文件」页签的远程读写与编辑器页签不可用（`/sidebar/api/fs.*` 属于 better-sidebar；内核原生侧边栏走自己的 `/api/*`）。宿主会打一条 `patch: entry "better-sidebar" not found` 的 warn，属正常 |
 | 远程主机 sshd | 标准 OpenSSH（Linux / 超算 / Windows） | ✅ 密钥认证；✅ 密码认证（Windows 用系统 OpenSSH 原生 `SSH_ASKPASS`，零依赖、助手自动落在纯 ASCII 目录；POSIX 需本机 `sshpass`） |
+| 远端操作系统 | Linux / 超算（POSIX shell + GNU 工具） | ✅ 全部能力 |
+| 远端操作系统 | **Windows**（OpenSSH 服务，默认 shell = cmd.exe） | ✅ 文件面板的列举 / 读写 / 重命名 / 删除 / 新建、`fs.readPage` 分页预览、图片等媒体字节、上传、`@` 引用索引与搜索，以及 `remote_ssh_exec` / `ls` / `cat` / `glob` / `grep` / `write` / `mkdir` / `rm` / `mv` 等模型工具：远端命令改走 `powershell -EncodedCommand`，帧格式与 POSIX 分支同构。每条命令一次一次性连接（不复用连接）。⚠️ **不支持** `sync` / `push`（tar-over-ssh 依赖 GNU tar 与 POSIX shell，显式拒绝）与 Git 面板；只识别默认 shell 为 **cmd.exe** 的远端；「停止」只断开本地 ssh，不保证终止远端进程 |
 
 插件不修改 DSH 源码、不注入 profile 依赖树，全部能力经官方 `cordis.patch.yml` + profile 机制挂载。
 
@@ -237,6 +239,9 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 
 | 现象 | 原因与解法 |
 | --- | --- |
+| 远端是 Windows（OpenSSH 默认 shell 为 cmd.exe），文件面板 / 模型工具报 `'bash' is not recognized` 或 `The system cannot find the path specified` | 旧版把所有远端命令交给 `bash` + GNU 工具。现在首次使用时会探测远端（`echo __DSH_PROBE__%OS%__`，结果按连接缓存），Windows 远程改走 PowerShell 通道，文件面板与模型工具照常使用；`sync` / `push` 与 Git 面板除外（见下） |
+| 远端的 OpenSSH 默认 shell 是 PowerShell（不是 cmd.exe），文件面板仍然连不上 | 探针里的 `%OS%` 只在 cmd.exe 下展开，这类远端会被当成 POSIX。把 sshd 的 `DefaultShell` 改回 `cmd.exe`（PowerShell 作为默认 shell 的情况尚未适配） |
+| Windows 远程上「同步 / 推送」被拒绝，或 Git 面板报错 | 都是**未适配**，不是故障：`sync` / `push` 依赖 tar-over-ssh（GNU tar + POSIX shell），Git 面板的远端脚本是 POSIX shell 语法。远端文件的修改请用文件面板保存、上传，或用 `remote_ssh_write` 等模型工具 |
 | 已保存的连接改不了端口 / 私钥，只能新建一条，而新建之后工作区、会话全都要重来（服务器端口每次开机都变时尤其难受） | **2.4.51 起已支持原地编辑**（issue [#43](https://github.com/ZhangFengshun/dsh-remote-ssh/issues/43)）：设置 → 远程连接 → 卡片上的「编辑」→ 改完点「保存修改」。连接 `id` 不变，工作区、会话、镜像目录继续沿用；改端口后内置终端也能连上（镜像里的 `.remote-ssh.json` 会同步重写）。口令框留空 = 沿用已存口令 |
 | 「测试连接」报 `Permission denied (publickey)` | ① 私钥**带口令**：插件以批处理模式运行（`BatchMode=yes`），无法交互输口令——先用 `ssh-add` 加载，或去掉密钥口令；② Windows host 且用户在 Administrators 组时，公钥须写入 `C:\ProgramData\ssh\administrators_authorized_keys`；③ 用户名的写法（`user` / `.\user` / `user@domain`）要与手动连接一致 |
 | 从 git-bash 启动 `dsh web` 后密钥认证失败 | 2.3.9 起已修复：Windows 下 ssh 解析固定为系统 OpenSSH 绝对路径（此前会误用 Git 自带的 MSYS2 ssh） |

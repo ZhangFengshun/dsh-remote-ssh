@@ -41,7 +41,7 @@ const syncRegion = (() => {
   const paxStart = src.indexOf('const SYNC_PAX_MIN_ARGS')
   const paxEnd = src.indexOf('\n', src.indexOf('const syncPaxCache')) + 1
   return src.slice(constStart, constEnd) + '\n' + src.slice(paxStart, paxEnd) + '\n' +
-    grab('function resolveSyncPaxPref') + '\n' + src.slice(regionStart, regionEnd)
+    grab('function resolveSyncPaxPref') + '\n' + src.slice(regionStart, regionEnd) + '\n' + src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')) // Windows 远程支持整块 helper（沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX 分支）
 })()
 
 let pass = 0, fail = 0

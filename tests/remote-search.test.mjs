@@ -44,6 +44,7 @@ const code = [
   grab('function shellQuotePath'),
   grab('async function remoteGlob'),
   grab('function profileKey'),
+  src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')), // Windows 远程支持整块 helper（沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX 分支）
   grab('function cacheEpoch'),
   grab('function bumpCacheEpoch'),
   pick(/const cacheEpochs = new Map\(\);/),

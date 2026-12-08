@@ -121,7 +121,8 @@ function grab(text, name) {
     grab(src, 'function abortError'),
     grab(src, 'function withTimeout'),
     grab(src, 'async function runPooled'),
-    grab(src, 'function settleWithin')
+    grab(src, 'function settleWithin'),
+    src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 =====')), // Windows 远程支持整块 helper（沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX 分支）
   ].join('\n')
 
   function makeHarness(opts) {
@@ -398,7 +399,10 @@ function grab(text, name) {
   // 顺序不变量：runPooled 里 isAbort 判断必须在「一次性连接回退」之前
   const rp = grab(src, 'async function runPooled')
   check(rp.indexOf('isAbort') > 0 && rp.indexOf('isTimeout') > 0, 'E runPooled 同时区分 isAbort 与 isTimeout')
-  check(rp.indexOf('e.isAbort') < rp.indexOf('runRemote(subprocess'), 'E runPooled 的 abort 分支在 runRemote 回退之前（否则会重跑取消掉的命令）')
+  // 回退分支是 `const r2 = await runRemote(`。不能拿函数里第一个 runRemote 计：Windows 远程分支在函数开头，
+  // 它把 signal 原样交给 runRemote —— 预取消时 withTimeout 直接 reject，不建连、不重跑。
+  check(rp.indexOf('e.isAbort') < rp.indexOf('const r2 = await runRemote(subprocess'), 'E runPooled 的 abort 分支在 runRemote 回退之前（否则会重跑取消掉的命令）')
+  check(/resolveTimeoutMs\(timeoutMs\), signal\)/.test(rp), 'E2 Windows 远程分支把 signal 交给 runRemote（预取消的命令不会在一次性连接上重跑）')
   check(rp.indexOf('signal && signal.aborted') > 0, 'E runPooled 入口先判预取消（不建连）')
 
   // runRemote：abort 分支 + terminate 后停稳

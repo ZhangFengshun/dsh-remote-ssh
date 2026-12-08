@@ -42,6 +42,8 @@ const check = (cond, label) => {
 }
 
 const DSH_MARK = '__DSH_ST__'
+// Windows 远程支持的整块 helper：沙箱里没有 subprocess → isWinRemote 恒为 false，断言走的仍是 POSIX 分支。
+const WIN_BLOCK = src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 ====='))
 
 // ─────────────────────── A. 命令形状 ───────────────────────
 function cmdSandbox() {
@@ -94,7 +96,7 @@ function fetchSandbox() {
     grab('function statFrameSnippet'),
     grab('function errSnippet'),
     grab('function buildFetchBytesCommand'),
-    grab('async function remoteFetchBytes'),
+    grab('async function remoteFetchBytes'), WIN_BLOCK,
     'return { remoteFetchBytes, bytesCache, bumpCacheEpoch, profileKey };'
   ].join('\n')
   return new Function('MAX_BYTES', 'runPooled', 'Buffer', code)(4 * 1024 * 1024, undefined, Buffer)
@@ -129,7 +131,7 @@ function makeRunner(payload, opts) {
     'const DSH_ST_MARK = ' + JSON.stringify(DSH_MARK) + ';',
     grab('function sanitizeErrLine'), grab('function parseStatFrame'),
     grab('function shellQuote'), grab('function shellQuotePath'), grab('function statFrameSnippet'), grab('function errSnippet'),
-    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'),
+    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'), WIN_BLOCK,
     'return { remoteFetchBytes, bytesCache, bumpCacheEpoch, profileKey };'
   ].join('\n'))(4 * 1024 * 1024, runner.run, Buffer)
 
@@ -156,7 +158,7 @@ function makeRunner(payload, opts) {
     'const DSH_ST_MARK = ' + JSON.stringify(DSH_MARK) + ';',
     grab('function sanitizeErrLine'), grab('function parseStatFrame'),
     grab('function shellQuote'), grab('function shellQuotePath'), grab('function statFrameSnippet'), grab('function errSnippet'),
-    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'),
+    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'), WIN_BLOCK,
     'return { remoteFetchBytes };'
   ].join('\n'))(4 * 1024 * 1024, big.run, Buffer)
   const rb = await box2.remoteFetchBytes(p, '/data/huge.bin', 1024 * 1024)
@@ -170,7 +172,7 @@ function makeRunner(payload, opts) {
     'const DSH_ST_MARK = ' + JSON.stringify(DSH_MARK) + ';',
     grab('function sanitizeErrLine'), grab('function parseStatFrame'),
     grab('function shellQuote'), grab('function shellQuotePath'), grab('function statFrameSnippet'), grab('function errSnippet'),
-    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'),
+    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'), WIN_BLOCK,
     'return { remoteFetchBytes };'
   ].join('\n'))(4 * 1024 * 1024, errRunner.run, Buffer)
   const re = await box3.remoteFetchBytes(p, '/data/none.png', 1024 * 1024)
@@ -184,7 +186,7 @@ function makeRunner(payload, opts) {
     'const DSH_ST_MARK = ' + JSON.stringify(DSH_MARK) + ';',
     grab('function sanitizeErrLine'), grab('function parseStatFrame'),
     grab('function shellQuote'), grab('function shellQuotePath'), grab('function statFrameSnippet'), grab('function errSnippet'),
-    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'),
+    grab('function buildFetchBytesCommand'), grab('async function remoteFetchBytes'), WIN_BLOCK,
     'return { remoteFetchBytes };'
   ].join('\n'))(4 * 1024 * 1024, badRunner.run, Buffer)
   const rm = await box4.remoteFetchBytes(p, '/data/bad.png', 1024 * 1024)
@@ -273,7 +275,7 @@ function fileHandlerSandbox(fetchImpl) {
     grabIn(text, 'function sanitizeErrLine'), grabIn(text, 'function parseStatFrame'),
     grabIn(text, 'function shellQuote'), grabIn(text, 'function shellQuotePath'),
     grabIn(text, 'function statFrameSnippet'), grabIn(text, 'function errSnippet'),
-    grabIn(text, 'function buildFetchBytesCommand'), grabIn(text, 'async function remoteFetchBytes'),
+    grabIn(text, 'function buildFetchBytesCommand'), grabIn(text, 'async function remoteFetchBytes'), text.slice(text.indexOf('// ===== Windows 远程支持 ====='), text.indexOf('// ===== Windows 远程支持结束 =====')),
     'return { remoteFetchBytes, bytesCache };'
   ].join('\n'))(4 * 1024 * 1024, runner.run, Buffer)
 
