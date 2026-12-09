@@ -67,7 +67,7 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 
 **Three steps**
 
-1. **Settings → Remote SSH** → Add a connection (host / port / user / key) → Click "Test Connection"; an existing `~/.ssh/config` can be imported in one click. **Saved connections can be edited in place** via "Edit" on the card (ports that change on every boot, rotated keys) — the connection `id` stays the same, so its workspaces and sessions keep working; nothing has to be rebuilt
+1. **Settings → Remote SSH** → Click “+ Add Connection”, fill in host / port / user / key and verify with “Save and test” (or save first and click “Test Connection” on that row — the result shows right under it); an existing `~/.ssh/config` can be imported via “Import from ~/.ssh/config…”. **Saved connections can be edited in place** via “Edit” on the row (ports that change on every boot, rotated keys) — the connection `id` stays the same, so its workspaces and sessions keep working; nothing has to be rebuilt. **“Delete” asks for confirmation first** and lists the remote workspaces it takes with it
 2. **Add Workspace** → Choose "Select Remote Directory…" → Pick a connection → Browse and select a remote directory (it becomes a native DSH workspace); if the directory does not exist yet, click "📁 New folder" to create it in place (both the local and remote tabs) — the picker then enters it automatically
 3. Inside that workspace session: the built-in **Files** tab shows remote files (edits save straight back to remote), and the **Terminal** tab auto-SSHes **into the workspace's remote directory** (key auth only)
 
