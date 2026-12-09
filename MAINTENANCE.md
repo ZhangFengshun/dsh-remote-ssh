@@ -90,6 +90,50 @@ mkdir / noclobber / test / wc / mv / rm / home），40 项里撞出真缺陷：
 `Connection timed out`（若旧池化会话没被关，就会从旧会话秒回 —— 这条才是 #43 的决定性证据）→
 4. 改回端口后命令恢复 → 5. 删除临时条目、条数复原。全程不碰用户已有连接。
 
+### 2.4.54 发布实据（2026-12-10，PR #46 Windows 保存/上传修复 + PR #47 设置页重画）
+
+**来源**：同一贡献者 `veteranSalute` 的两个 PR。按贡献者本人两天内在两台 Windows 真机（Win10 + WinServer，
+OpenSSH 10.4 / 9.5，PowerShell 5.1，默认 shell = cmd.exe）复测给出的一手数据。
+
+**#46 修的三处**（我在代码层逐条核对过前两处）：
+
+| 位置 | 事实 | 修法 |
+| --- | --- | --- |
+| `handleRemoteWrite` 保存前读头部 | `buildReadPageCommand(remotePath, 0, 65536)` **没带 win** —— 2.4.52 补了写、漏了读，保存任何文件第一步 400 | 带 `win` |
+| 读影子层 `stat` / `readWhole` / `readRange` | 同样没带 `win`（守卫测试抓出来） | 三处分流 + `winEntryScript` |
+| exec+stdin → PowerShell | 32/65 KB 能读到但 **EOF 不来**；131 KB 只到 108,544 B；1–2 MB 停在 0.8–0.9 MB；同通道换原生 `find` 读 5 MB 仅 0.9 s | stdin 按**声明的 base64 长度**读（≤48 KiB）；更大走 scp，回退 36 KiB 分块 |
+
+**#47**：设置页重画（行模式、状态点、弹窗表单、删除确认、控件 token 化）。API 面与 main 逐项相同（我用
+`api("…")` 的全集做差集，零差异）；zh/en 键集合一致；删除确认会枚举连带移除的工作区与镜像目录。
+
+**验证**：`windows-remote-followup` 102 条、`windows-remote` 104 条、新增 `settings-ui` 118 条；合并后全量
+**51 文件 / 2873 断言 / 0 失败**；CI `48381406299` success；三方哈希一致。
+
+**产物**：
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | `9b1b046`(#46) + `fa89de9`(#47) + merge `019d66d` + release `88f27a8` |
+| npm tarball | shasum `bef86c7c532828da0003c14de725e8462e698c8c`，8 文件，362,536 B，解开 1,048,772 B |
+| `lib/index.js` SHA256 | `1A80E8CB8069…`（仓库 = 包内 = 安装后，三方一致） |
+| `lib/client.js` SHA256 | `B62033672DCB…`（三方一致） |
+| tag / Release | `v2.4.54`（annotated，tag 对象 `d30e1d41…`），Release Latest |
+| 本地 profile | 已装 2.4.54；**宿主未重启 → 运行中仍是 2.4.53** |
+| 回帖 | #44 `7562637977`；PR #46 `7562646761`；PR #47 `7562647672` |
+
+**本轮学到的两条（重要）**：
+
+1. **"把生成的脚本在本机真跑"只能验脚本本身，验不了 ssh 把 stdin 交给 PowerShell 这一段。**
+   我 2.4.52 时用本机 `cmd.exe` 跑了 150 KB 上传并"通过"，真实 SSH 链路上却只到 108,544 B ——
+   差异在 Windows OpenSSH 的 stdin 传递（EOF 不可靠）。以后凡是跨进程边界的通道，本地只能算半张证据。
+2. **合并外部 PR 的流程坑**：本想用 `git worktree add <dir> main` 建演练区，但 main 已在当前工作树检出 →
+   `worktree add` 失败，随后的 `git merge` 落在了本仓 main 上（未推送，可回退）。演练合并请用**游离 HEAD**
+   （`git worktree add --detach <dir> main`）或直接在临时 clone 里做。
+
+**遗留观察（未修，记录在案）**：#46 的 `winScpArgv` 假定 `sshArgv` 的 argv[0] 是 ssh 可执行文件并 `slice(1,-1)`；
+在 **POSIX 宿主 + Windows 远端 + 密码认证**下 argv 头部是 `sshpass -p <pw>`，该假设不成立 → scp 分支会构造出畸形 argv，
+失败后回退分块（不丢数据，只是白试一次）。下一版可以加个守卫。
+
 ### 2.4.52 发布实据（2026-12-08，issue #44 / PR #45：远端是 Windows 时可用）
 
 **来源**：#44 与 PR #45 同一人（`veteranSalute`）。Windows Server 的 OpenSSH 服务默认 shell 是 cmd.exe，池化会话
