@@ -66,9 +66,10 @@ function grab(marker) {
   check(/form\.id \? t\("settings\.saveEdit"\) : t\("common\.save"\)/.test(client), '按钮文案随编辑态切换（保存修改 / 保存）')
   check(/form\.id \? h\("button", \{ className: "rssh-btn", onClick: cancelEdit/.test(client), '编辑态才出现「取消编辑」，且只清表单不动已存条目')
   check(/form\.id \? t\("settings\.editTitle"\) : t\("settings\.add"\)/.test(client), '表单标题随之变「编辑连接」，不再一律显示「新增连接」')
-  check(/id: "rssh-profile-form"/.test(client) && /getElementById\("rssh-profile-form"\)/.test(client),
-    '点「编辑」会滚到表单（表单在列表下方，多连接时否则像没反应）')
-  check(/behavior: "smooth"/.test(client) && /typeof document !== "undefined"/.test(client), '滚动有环境守卫（无 document 时不抛）')
+  check(/id: "rssh-profile-form"/.test(client) && /h\(Modal, \{ open: true, onClose: closeForm, title: form\.id \? t\("settings\.editTitle"\)/.test(client),
+    '点「编辑」在弹窗里打开表单（字段就在眼前，不用在长页面里找）')
+  check(/function edit\(p\) \{[\s\S]*?setFormOpen\(true\);\s*\}/.test(client) && /function closeForm\(\) \{ if \(!busy\) cancelEdit\(\); \}/.test(client),
+    'edit() 只填表单 + 打开弹窗；关掉弹窗（× / Esc）等同取消：清表单、不动已存条目')
 
   const keys = ['settings.edit', 'settings.saveEdit', 'settings.cancelEdit', 'settings.editTitle', 'settings.editingHint']
   for (const k of keys) {
