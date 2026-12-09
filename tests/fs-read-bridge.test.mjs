@@ -41,8 +41,12 @@ if (!bridgeBlock || bridgeBlock.length < 4000) throw new Error('读影子层代�
 
 const DSH_ST_MARK = /const DSH_ST_MARK = "([^"]*)"/.exec(src)[1]
 
+// Windows 整块 helper（读影子层的 stat / readWhole / readRange 现在按平台分流；沙箱里没有 subprocess → isWinRemote 恒为 false，仍走 POSIX）
+const WIN_BLOCK = src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 ====='))
+
 const api = new Function(
   'shellQuotePath', 'MAX_BYTES', 'sanitizeErrLine', 'DSH_ST_MARK', 'resolvePath', 'Buffer', 'TextDecoder',
+  WIN_BLOCK + '\n' +
   grab('function shellQuote') + '\n' +
   grab('function shellQuotePath') + '\n' +
   grab('function sanitizeErrLine') + '\n' +

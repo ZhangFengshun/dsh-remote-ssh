@@ -117,8 +117,8 @@ const gens = {
   stat: gen.winStatReadScript(PATH, 'stat'),
   read: gen.winStatReadScript(PATH, 'read'),
   page: gen.winStatReadScript(PATH, 'page', 131072, 131072),
-  write: gen.winWriteFullScript(PATH),
-  append: gen.winWriteAppendScript(PATH),
+  write: gen.winWriteFullScript(PATH, 64),
+  append: gen.winWriteAppendScript(PATH, 64),
   size: gen.winSizeOfScript(PATH),
   exists: gen.winTestExistsScript(PATH),
   mkdirP: gen.winMkdirP(PATH),
@@ -177,9 +177,15 @@ check(D('page').includes("$start=131072L") && D('page').includes("$fs.Seek($star
   'A9c page 帧：Seek + Read 分页')
 check(D('stat').includes("'__DSH_ST__ERR:'+($_.Exception.Message -replace '[\\r\\n]',' ')"),
   'A9d 读不到文件：回 __DSH_ST__ERR:<异常信息>（单行）')
-check(D('write').includes('[Console]::In.ReadToEnd()') && D('write').includes('[Convert]::FromBase64String($in.Trim())') &&
-  D('write').includes('[IO.File]::WriteAllBytes('), 'A10a 覆盖写：stdin 的 base64 → WriteAllBytes')
-check(D('append').includes('[IO.FileMode]::Append'), 'A10b 追加写用 FileMode Append')
+check(D('stat').includes("catch [System.Management.Automation.ItemNotFoundException]{ [Console]::Out.Write('__DSH_ST__ERR:no such file or directory'+[char]10); exit 1 }"),
+  'A9e 路径不存在：按异常类型给固定的英文标记（与界面语言无关），保存新文件时才认得出「新文件」')
+check(D('write').includes('$n=64L;') && D('write').includes('[Console]::OpenStandardInput()') &&
+  D('write').includes('[Convert]::FromBase64String([Text.Encoding]::ASCII.GetString($ms.ToArray()).TrimEnd())') &&
+  D('write').includes('[IO.File]::WriteAllBytes('), 'A10a 覆盖写：按声明的 base64 长度从 stdin 读（不等 EOF）→ WriteAllBytes')
+check(!D('write').includes('ReadToEnd') && /while\(\$n -gt 0\)\{ \$r=\$si\.Read\(\$buf,0,\[int\]\[Math\]::Min\(\$buf\.Length,\$n\)\); if\(\$r -le 0\)\{ break \}/.test(D('write')) &&
+  D('write').includes("stdin closed early: got '") && /__dshe \$_\.Exception\.Message; exit 1 \};exit 0/.test(D('write')),
+  'A10a2 读不够就明确报错（不静默写出半截文件），读到的 base64 解码后写入')
+check(D('append').includes('$n=64L;') && D('append').includes('[IO.FileMode]::Append'), 'A10b 追加写同样按声明长度读，用 FileMode Append')
 check(D('mkdirP').includes('New-Item -ItemType Directory -Force -Path') && D('mkdirStrict').includes('New-Item -ItemType Directory -Path') &&
   !D('mkdirStrict').includes('-Force'), 'A11 mkdir -p 带 -Force、严格 mkdir 不带')
 check(D('rm').includes("if(Test-Path -LiteralPath 'C:\\work\\it''s here\\报告 1.txt'){ try{ Remove-Item -LiteralPath ") &&
@@ -348,15 +354,16 @@ console.log('\nC. 真实函数 + 假 runner')
 // ───────────────────────── D. 接线与文档 ─────────────────────────
 console.log('\nD. 接线与文档')
 const winCalls = (src.match(/isWinRemote\(/g) || []).length
-  check(winCalls === 30, 'D1 isWinRemote( 在 lib/index.js 里出现 30 次（定义 1 + 命令点 26 + 补漏 3：侧边栏保存 / 流式上传 / remoteMtimeInfo），实际 ' + winCalls)
+  check(winCalls === 33, 'D1 isWinRemote( 在 lib/index.js 里出现 33 次（定义 1 + 命令点 26 + 补漏 6：侧边栏保存 / 流式上传 / remoteMtimeInfo / 读影子层 stat·readWhole·readRange），实际 ' + winCalls)
 {
   const rp = grab(src, 'async function remoteReadFile')
   check(rp.includes('buildStatCommand(path, win)') && rp.includes('buildReadCommand(path, isRaw, win)') && rp.includes('buildReadCommand(path, false, win)'),
     'D2 读路径：stat 复验 / 合并读 / raw 失败重读都带 win')
   const wf = grab(src, 'async function remoteWriteFile')
   const wc = grab(src, 'async function remoteWriteFileChunked')
-  check(wf.includes('winWriteFullScript(path)') && wc.includes('winWriteAppendScript(path)') && wc.includes('winSizeOfScript(path)'),
-    'D3 写路径：覆盖写 / 追加写 / 写后校验字节数都有 Windows 分支')
+  check(wf.includes('winPutBytes(runner, winRemoteState.subprocess, p, path, { buf: Buffer.from(c, "utf8") })') &&
+    wc.includes('winPutBytes(runner, winRemoteState.subprocess, p, path, { buf: buf })') && !/win \?/.test(wc),
+    'D3 写路径：remoteWriteFile / remoteWriteFileChunked 在 Windows 上都交给 winPutBytes（小块 stdin，大块 scp，回退分块）')
   const gl = grab(src, 'async function remoteGlob')
   const gp = grab(src, 'async function remoteGrep')
   check(gl.includes('winGlobScript(') && gl.includes('opts.timeoutMs)') && gp.includes('winGrepScript(') && gp.includes('parseWinGrepLine(line)'),
