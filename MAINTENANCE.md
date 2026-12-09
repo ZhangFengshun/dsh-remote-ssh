@@ -54,6 +54,42 @@ CI run `47842821484` success。
    但版本端点 `/2.4.51` 已 200、`npm view <pkg> dist-tags` 已是 2.4.51 —— 判断"是否真的发布成功"
    要查版本端点或 `npm view`，别只看包文档就重发。
 
+### 2.4.53 发布实据（2026-12-09，Windows 远端 @ 引用的相对路径）
+
+**来源**：2.4.52 发布后做运行态验证时自己撞出来的（没有对应 issue）。
+
+**做法（这一轮值得复用的验证手法）**：没有可连的 Windows 远端，就把插件**生成出来的**
+`powershell -EncodedCommand <base64>` 命令原样交给 `cmd.exe` 执行 —— 这正是 sshd 默认 shell 为 cmd.exe 时的
+传输形态。逐脚本真跑（列目录 / stat 帧 / 分页读 / 覆盖与追加写 / 150 KB 含 NUL 的流式上传 / grep 帧 / glob /
+mkdir / noclobber / test / wc / mv / rm / home），40 项里撞出真缺陷：
+
+`$i.FullName.Substring($root.Length)` 假设根与 PowerShell 回报的完整路径逐字符同形。根为 8.3 短路径
+（`C:\Users\ADMINI~1\…`）时截出残余前缀 → 输出 `check/子目录/b.txt` 而非 `子目录/b.txt` → `@` 引用指向
+不存在的目录。**修法**：按名字逐层拼（`$child=$i.Name; if($prefix){ $child=$prefix+'/'+$i.Name }`），
+影响 `winGlobScript` 相对模式与 `winRefIndexScript`，POSIX 分支未动。
+
+**验证**：`tests/windows-remote-followup.test.mjs` 增至 38 条（形状断言 + 真 PowerShell 上长/短两种根实跑）；
+`windows-remote.test.mjs` 的 A16b 更新到新形状；全量 **50 文件 / 2689 断言 / 0 失败**；CI `48200864369` success。
+
+**产物**：
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | `1ff9f74`（7 文件 +116/−13） |
+| npm tarball | shasum `f040bc6f3c268b5e3894cf60dc5291e4e67a0b43`，8 文件，345,874 B，解开 993,215 B |
+| `lib/index.js` SHA256 | `9591AD8AC330…`（仓库 = 发布包 = 安装后，三方一致） |
+| `lib/client.js` SHA256 | `37986F4BAAC3…`（本版未改客户端） |
+| tag / Release | `v2.4.53`（annotated，tag 对象 `2003d1ca…`），Release Latest |
+| 本地 profile | 已装 2.4.53；**宿主未重启 → 运行中的进程仍是 2.4.52** |
+| 回帖 | issue #44 comment `7536562479` |
+
+**运行态验证的另一半（2.4.52 重启后做的，手法值得复用）**：用 `/remote-ssh/api`（带 `x-requested-with` 头即可过
+信任围栏）对**运行中的进程**做端到端：
+
+1. 新建一条临时连接 → 2. 改端口（同 id）→ 返回 id 不变、条数不变 → 3. **立刻发命令**：报新端口
+`Connection timed out`（若旧池化会话没被关，就会从旧会话秒回 —— 这条才是 #43 的决定性证据）→
+4. 改回端口后命令恢复 → 5. 删除临时条目、条数复原。全程不碰用户已有连接。
+
 ### 2.4.52 发布实据（2026-12-08，issue #44 / PR #45：远端是 Windows 时可用）
 
 **来源**：#44 与 PR #45 同一人（`veteranSalute`）。Windows Server 的 OpenSSH 服务默认 shell 是 cmd.exe，池化会话
