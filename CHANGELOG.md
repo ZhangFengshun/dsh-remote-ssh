@@ -2,6 +2,29 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.53] — 2026-12-09
+
+### 修复：Windows 远端上 `@` 文件引用的相对路径会带垃圾前缀
+
+2.4.52 里相对路径是拿 `$i.FullName.Substring($root.Length)` 求的 —— 前提是「传入的根」与
+「PowerShell 回报的完整路径」逐字符同形。实际并不总是成立：根写成 **8.3 短路径**（`C:\Users\ADMINI~1\…`）、
+大小写不同、`/` 与 `\` 混用时，截出来的相对路径会留下残余前缀。
+
+实测（真 PowerShell + `cmd.exe` 外壳）：根用 `C:\Users\ADMINI~1\AppData\Local\Temp\<dir>` 时，
+输出是 `check/子目录/b.txt` 而不是 `子目录/b.txt` —— `@` 引用补全于是指向一个不存在的目录。
+
+**修法**：相对路径**按名字逐层拼**（`$child=$i.Name; if($prefix){ $child=$prefix+'/'+$i.Name }`），
+与路径写法完全无关。影响两处：模糊搜索的相对模式（`winGlobScript`）与 `@` 引用索引（`winRefIndexScript`）。
+POSIX 分支本来用 `find -printf '%P'`，不受影响，一行未动。
+
+**验证**：
+
+- `tests/windows-remote-followup.test.mjs` 增至 **38 条**：脚本形状（`Emit($i,$r)` + `$prefix`，且不得再出现
+  `Substring($root.Length)`）、以及在真 PowerShell 上分别用**长路径根**与 **8.3 短路径根**各跑一遍，
+  断言顶层是裸文件名、嵌套是 `子目录/b.txt`、输出里没有根名残留；
+- `tests/windows-remote.test.mjs` 的 A16b 按新形状更新（原断言钉的是旧实现）；
+- 全量 **50 文件 / 2689 断言 / 0 失败**。
+
 ## [2.4.52] — 2026-12-08
 
 ### 新增：远端是 Windows（OpenSSH 默认 shell = cmd.exe）时可用 —— 来自 PR #45（issue #44）

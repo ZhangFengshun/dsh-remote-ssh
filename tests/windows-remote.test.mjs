@@ -192,8 +192,13 @@ check(D('size').includes('(Get-Item -LiteralPath ') && D('size').includes(').Len
 check(D('glob').includes('-like $pat') && D('glob').includes('$max=50; $depth=3') && D('glob').includes("'node_modules'") &&
   D('glob').includes('Get-ChildItem -LiteralPath $dir') && D('glob').includes('$n -ge $max') && D('glob').includes('$d -lt $depth'),
   'A16a glob：-like 匹配、噪声目录剪枝、条数 / 深度上限、字面量路径')
-check(D('globRel').includes('$i.FullName.Substring($root.Length)') && D('globRel').includes("-replace '\\\\','/'") &&
-  !D('glob').includes('Substring($root.Length)'), 'A16b relative 时输出相对根的路径')
+// 2.4.53：相对路径改成**按名字逐层拼**（Emit 收第二个参数、Walk 带 $prefix）。旧写法
+// `$i.FullName.Substring($root.Length)` 在根是 8.3 短路径（C:\Users\ADMINI~1\…）时会留下垃圾前缀，
+// @ 引用就指向不存在的目录 —— 真实 repo 之外无法从字符串断言发现，故这里同时钉住「不再用 Substring」。
+check(D('globRel').includes('function Emit($i,$r)') && D('globRel').includes('$prefix') &&
+  D('globRel').includes("$child=$i.Name; if($prefix){ $child=$prefix+'/'+$i.Name }") &&
+  !D('globRel').includes('Substring($root.Length)'),
+  'A16b relative 时按名字逐层拼相对路径（不再 Substring 根前缀）')
 check(D('grep').includes("Select-String -LiteralPath $_.FullName -Pattern 'needle' -CaseSensitive") && !D('grep').includes('Select-String -Path '),
   'A17a grep 用 -LiteralPath（文件名里的 [ ] * ? 不被当成通配符），默认区分大小写')
 check(!D('grepIC').includes('-CaseSensitive'), 'A17b ignoreCase 时不加 -CaseSensitive')

@@ -8,8 +8,10 @@
  *
  * 三处都按 PR 既有做法分流：PowerShell -EncodedCommand + 与 POSIX 同构的 `__DSH_ST__` 帧。
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { tmpdir, homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -145,6 +147,74 @@ const OK = (stdout) => ({ ok: true, exitCode: 0, stdout: stdout, stderr: '', tru
 
   const noMtime = src.replace('win ? winStatReadScript(remotePath, "stat")\n      : "stat -c\'%s %Y\' " + shellQuotePath(remotePath)', '"stat -c\'%s %Y\' " + shellQuotePath(remotePath)')
   check(noMtime !== src, '变异点存在（remoteMtimeInfo 的分流能删到）')
+}
+
+// ───────────────── E. 相对路径：按名字逐层拼，且能在 8.3 短路径根上真跑通 ─────────────────
+// 2.4.52 的实现是 `$i.FullName.Substring($root.Length)`：当根的写法与 PowerShell 回报的形态不一致
+// （8.3 短路径 C:\Users\ADMINI~1\…、大小写、`/` 与 `\` 混用）时会留下垃圾前缀，@ 引用就指向
+// 不存在的目录。这里既钉脚本形状，也在真 PowerShell 上跑一遍（Windows 之外自动跳过）。
+{
+  console.log('E. 相对路径（glob 相对模式 / @ 引用索引）')
+  const genCode = [
+    winBlock(src),
+    'const MAX_BYTES = ' + 4 * 1024 * 1024 + ';',
+    'const REMOTE_SEARCH_SKIP_DIRS = new Set(["node_modules"]);',
+    'const REF_EXCLUDED_DIRS = new Set(["node_modules"]);',
+    'const REF_MAX_ENTRIES = 5000; const REF_INDEX_FIND_MAXDEPTH = 3;',
+    'return { winGlobScript, winRefIndexScript };'
+  ].join('\n')
+  const W = new Function(genCode)()
+
+  const globRel = decode(W.winGlobScript('C:\\r', '*.txt', { relative: true, max: 100 }))
+  check(globRel.indexOf('function Emit($i,$r)') >= 0, 'E1a glob 相对模式的 Emit 收第二个参数（相对路径）')
+  check(globRel.indexOf("$child=$i.Name; if($prefix){ $child=$prefix+'/'+$i.Name }") >= 0, 'E1b 相对路径按名字逐层拼')
+  check(globRel.indexOf('Substring($root.Length)') < 0, 'E1c 不再对 FullName 做 Substring 根前缀（负向控制）')
+  const refIdx = decode(W.winRefIndexScript('C:\\r'))
+  check(refIdx.indexOf("$child=$i.Name; if($prefix){ $child=$prefix+'/'+$i.Name }") >= 0, 'E2a @ 引用索引同样按名字拼')
+  check(refIdx.indexOf('Substring($root.Length)') < 0, 'E2b @ 引用索引不再 Substring')
+
+  // 真跑（仅 Windows + 有 powershell 时）
+  const isWin = process.platform === 'win32'
+  const hasPs = isWin && spawnSync('powershell.exe', ['-NoProfile', '-Command', 'exit 0'], { timeout: 20000 }).status === 0
+  if (!hasPs) {
+    console.log('  · 跳过真机部分（非 Windows 或无 powershell.exe）')
+  } else {
+    const run = (cmd) => spawnSync('cmd.exe', ['/c', cmd], { encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024 })
+    // 两种根写法：短路径（直接用 env TMP —— 它在本机就是 C:\Users\ADMINI~1\… 这种 8.3 形态）
+    // 与长路径（homedir 展开），后者用来防「新写法只在长路径下成立」的假修。
+    const makeTree = (dir) => {
+      mkdirSync(join(dir, '子目录'), { recursive: true })
+      writeFileSync(join(dir, 'a.txt'), 'x')
+      writeFileSync(join(dir, '子目录', 'b.txt'), 'y')
+    }
+    const shortRoot = mkdtempSync(join(tmpdir(), 'rssh-rel-short-'))
+    const longRoot = mkdtempSync(join(homedir(), 'AppData', 'Local', 'Temp', 'rssh-rel-long-'))
+    try {
+      makeTree(shortRoot); makeTree(longRoot)
+      const differ = shortRoot !== longRoot
+      const cases = [
+        { name: '长路径根', root: longRoot },
+        { name: differ ? '8.3 短路径根' : '短路径根（与长路径同形，跳过对比）', root: shortRoot, skipPrefixCheck: !differ }
+      ]
+      for (const c of cases) {
+        const r = run(W.winGlobScript(c.root, '*.txt', { relative: true, max: 100 }))
+        const lines = String(r.stdout || '').split(/\r?\n/).filter(Boolean)
+        check(lines.indexOf('a.txt') >= 0, 'E3a ' + c.name + '：顶层文件是裸文件名（' + lines.join(',') + '）')
+        check(lines.indexOf('子目录/b.txt') >= 0, 'E3b ' + c.name + '：嵌套文件是 子目录/b.txt（无垃圾前缀）')
+        if (!c.skipPrefixCheck) {
+          check(!lines.some((l) => l.indexOf('short-') >= 0), 'E3c ' + c.name + '：输出里没有根名残留（旧写法会留）')
+        }
+      }
+      const ri = run(W.winRefIndexScript(shortRoot))
+      const rlines = String(ri.stdout || '').split(/\r?\n/).filter(Boolean)
+      check(rlines.some((l) => l === 'f\ta.txt'), 'E4a @ 引用索引：f<TAB>a.txt')
+      check(rlines.some((l) => l === 'd\t子目录'), 'E4b @ 引用索引：d<TAB>子目录')
+      check(rlines.some((l) => l === 'f\t子目录/b.txt'), 'E4c @ 引用索引：嵌套条目无垃圾前缀')
+    } finally {
+      rmSync(shortRoot, { recursive: true, force: true })
+      rmSync(longRoot, { recursive: true, force: true })
+    }
+  }
 }
 
 console.log(`\n结果: ${pass} 通过, ${fail} 失败`)
