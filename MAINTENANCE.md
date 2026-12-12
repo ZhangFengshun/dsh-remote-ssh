@@ -215,6 +215,60 @@ OpenSSH 10.4 / 9.5，PowerShell 5.1，默认 shell = cmd.exe）复测给出的�
 `latest` 先是旧值），以版本端点 + `dist-tags` 为准；`git push` 仍需在「带代理 / 绕代理」之间交替重试（本轮
 主分支第 2 次成、tag 第 2 次成）；`pnpm add` 到本地 profile 需 `HTTPS_PROXY` 指向 7897（本轮 87 s）。
 
+## DSH 0.3.0-rc.1 升级处理实据（2026-12-13，本机）
+
+宿主从 0.2.2-rc.5 升到 **0.3.0-rc.1**（内建 Node 24.22.3 / pnpm 11.28.5；`resources/app-update.yml` 的 channel 是
+`nightly`，而 `feeds/win-x64/nightly.yml` 已指向 0.3.0-rc.1，所以"切 next"= 装 nightly 给出的版本，不改配置）。
+
+### 升级后全量兼容性审计（6 个第三方插件）
+
+| 插件 | 升级前 | 结论 | 处理 |
+| --- | --- | --- | --- |
+| `@zhangfengshun/dsh-remote-ssh` 2.4.55 | 2.4.55 | ✅ 直接可用（peer 已含 `^0.3.0-rc.1`） | 无 |
+| `dsh-better-sidebar` 0.33.0 | 0.33.0 | ❌ 过了门、import 阶段炸 | 升 **0.34.0-alpha.4** |
+| `dsh-skill-mcp-panel` 2.4.0 | 2.4.0 | ❌ 门拒绝（`incompatible-version`） | 装 PR #109 构建的 **2.4.1** |
+| `dsh-usage-panel` / `dsh-video-preview` / `dsh-web-search-account` / `dsh-restart-now` | 不变 | ✅ 无 DSH peer 或 engines 宽松 | 无 |
+| `dsh-superagent-prototype` 0.1.3 | 禁用 | ⏸ 不兼容（`engines.dsh ^0.2.1-alpha.2`） | 保持禁用 |
+
+### 两个故障的根因（值得记的差异）
+
+1. **`dsh-skill-mcp-panel`：门拒绝（stale declaration）** —— peer `@deepseek-ai/dsh` 只到 `^0.2.3-0`，
+   `^0.2.x` 的 caret 上限是 `<0.3.0`。上游 PR **#109**（`universe-st` 分支，只改 peer + 版本号 → 2.4.1）已开着但未合并；
+   我从该 PR 直接 `npm pack --ignore-scripts`（`lib/` 随仓库提交，无需重建），装成 `file:` 依赖
+   `~/.dsh/packages/dsh-skill-mcp-panel-2.4.1.tgz`。等上游发版后换回 registry 版本。
+2. **`dsh-better-sidebar`：过了门但 import 失败（changed surface）** —— 它的 `engines.dsh` 是
+   `>=0.2.2-rc.3 <0.3.0`，而 `0.3.0-rc.1` 作为预发布**小于** `0.3.0`，所以门放行；真正的原因是 0.3 移除了
+   `@deepseek-ai/dsh-session/surface` 这个子路径导出：
+
+   ```
+   ERR_PACKAGE_PATH_NOT_EXPORTED: Package subpath './surface' is not defined by "exports"
+   in @deepseek-ai/dsh-session/package.json
+   imported from dsh-better-sidebar/lib/index.js
+   ```
+
+   上游 issue **#1384** 已确认「0.34.0-alpha.4 已修复、latest 未跟着发」。升到该 alpha 后确认其 `lib/index.js`
+   不再出现 `dsh-session/surface`，`fiberPhase` 由 `null` 变 `active`。
+
+**诊断手法（可复用）**：`plugin_manager set_plugin` 的返回里带着**上次组合时的失败原因**——本例就是靠
+`set_plugin(include:skill-mcp-panel, enabled)` 的 `warnings` 里拿到 better-sidebar 的那条 import 报错，比翻日志快。
+
+### 验证（重启后，均在运行中的 0.3.0-rc.1 上）
+
+- `list_bundles`：六个第三方插件 `error=无`，只有 superagent 一条 `incompatible-version`；
+- `list_plugins`：`include:better-sidebar`、`include:skill-mcp-panel`、`include:remote-ssh` 等均 `fiberPhase: active`；
+- 功能：`remote_ssh_profiles` 正常；`remote_ssh_exec` 真实远端返回 `FIXED_030_OK / Linux`；
+- 这也把 2.4.55 发布说明里「运行时未实测」那句补成了**已实测**（issue #48 可据此更新）。
+
+### 遗留风险
+
+1. better-sidebar 目前是 **alpha**（上游为 0.3 修的分支版本），界面细节可能仍有抖动；上游发 latest 后切回。
+2. 它的 `engines.dsh` 仍写 `<0.3.0`：现在能过是因为 rc 号小于 0.3.0；**0.3.0 正式版发布时会被门拒**，需上游再改。
+3. `dsh-skill-mcp-panel` 是 `file:` 依赖指向本地构建（见上），非 registry 版本。
+4. better-sidebar 0.34 的方法面变大（新增 `fs.watch`、`git.blame`、`git.stage` 等），本插件只拦截已知的
+   `fs.*` / `git.*`；新增的 `git.*` 在远程工作区仍可能读本地镜像（与本次故障无关，留意即可）。
+5. `/remote-ssh/api` 在 0.3 上返回 **401**：宿主给所有路由加了统一鉴权，属预期行为，设置界面走宿主鉴权通道不受影响。
+6. 改依赖前留了 `package.json.bak-skillmcp-20261213` / `package.json.bak-bs-20261213`。
+
 ## 0. 当前状态（已验证）
 
 | 项目 | 状态 |
