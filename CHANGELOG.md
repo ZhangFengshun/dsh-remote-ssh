@@ -2,6 +2,27 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.55] — 2026-12-12
+
+### 修复：DSH 0.3.0-rc.1 上装不上（issue #48，宿主兼容性门直接拒绝）
+
+一位 0.3.0-rc.1（`next` 渠道）用户经 `dsh-plugin-hub` 安装 `@zhangfengshun/dsh-remote-ssh@2.4.54` 时，宿主报
+`Plugin … is incompatible with dsh 0.3.0-rc.1: requirements {...}` 并整条拒绝 —— 因为三个 DSH peer 的
+版本范围只列到 `^0.2.1-rc.1`，**0.3 线不在其中**（`^0.2.x` 的 caret 上限是 `<0.3.0`）。
+
+| 项 | 行为 |
+|---|---|
+| peer 范围 | `@deepseek-ai/dsh-tools` / `dsh-client-locale` / `dsh-client-ui-primitives` 三条各追加 `|| ^0.3.0-rc.1` |
+| 依据 | **依赖面比对**（本机没有 0.3.0-rc.1 宿主可跑）：`dsh-tools@0.3.0-rc.1` 的 `DefineToolOptions` 相对 0.2.2 只新增可选字段 `host` / `guidance`，`defineTool` 仍在且调用形状未变；`primitives@0.3.0-rc.1` 的客户端 bundle 仍导出 `Modal`；`locale@0.3.0-rc.1` 仍有 `register` / `bind` / `subscribe` / `getSnapshot` |
+| 不越界 | 仍不声明 `0.3.1-rc.1` / `1.x`：严格 semver 下 `^0.3.0-rc.1` 只覆盖 0.3.0 元组（补丁预发布除外规则），越界声明会让不兼容的宿主照样装上 |
+
+**验证**：
+
+- `tests/manifest-compat.test.mjs` 从 50 → **54 条**：新增 `API_CHECKED_LINES`（与 `VERIFIED_LINES` 分开放，
+  把"未在本机实测、只核对过 API 面"这件事写进测试而不是口头承诺），C 段改为「不声明既未实测也未核对的线」
+  并新增两条严格语义断言（`^0.3.0-rc.1` 覆盖 `0.3.0-rc.1`、不覆盖 `0.3.1-rc.1`）；
+- 全量 **51 文件 / 2878 断言 / 0 失败**。
+
 ## [2.4.54] — 2026-12-10
 
 ### 修复：Windows 远端上「侧边栏保存」与「大文件上传」仍然失败（PR #46，谢谢 @veteranSalute）

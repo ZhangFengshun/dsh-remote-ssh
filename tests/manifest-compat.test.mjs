@@ -19,6 +19,16 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 /** 我们已实测过的运行时版本线（新增验证后往这里加；每条都必须被每个 peer 范围覆盖）。 */
 const VERIFIED_LINES = ['0.1.0-rc.6', '0.1.5-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.1-rc.1']
 /**
+ * 用户报告「装不上」后核对过 API 面、但不是在本机运行时实测的版本线（issue #48）。
+ * 与 VERIFIED_LINES 的区别要写在纸面上：0.3.0-rc.1 这条线只做了**依赖面比对**
+ * （dsh-tools 的 DefineToolOptions 只新增可选字段 host/guidance；primitives 仍导出 Modal；
+ * locale 仍有 register/bind/subscribe/getSnapshot），没有在 0.3.0-rc.1 宿主上真跑过插件。
+ * 未来在 0.3.0-rc.1 上实测通过后，把它挪进 VERIFIED_LINES。
+ */
+const API_CHECKED_LINES = ['0.3.0-rc.1']
+/** 不覆盖的线（越界声明会让宿主在不兼容时照样装上，风险更高）。 */
+const UNCOVERED_LINES = ['0.3.1-rc.1', '1.0.0']
+/**
  * 当前官方最新线（harness 实际跑的目标）。
  *
  * 注：本文件的比较器是**严格** npm semver（预发布需"元组相同且比较器自带预发布"），等价于宿主
@@ -112,6 +122,8 @@ console.log('A · 比较器自检（先证明围栏本身与 harness 判定一�
   check(satisfiesRange('0.2.1-rc.1', '^0.2.0-rc.1 || ^0.2.1-rc.1') === true, '显式加 ^0.2.1-rc.1 后严格判定也覆盖 0.2.1-rc.1（消除对宿主选项的依赖）')
   check(satisfiesRange('0.4.0', '^0.2.1-rc.1') === false, '^0.2.1-rc.1 不越界覆盖 0.4.x')
   check(satisfiesRange('0.3.0-rc.1', '^0.2.0-rc.1') === false, '^0.2.0-rc.1 不越界覆盖 0.3 线')
+  check(satisfiesRange('0.3.0-rc.1', '^0.3.0-rc.1') === true, '^0.3.0-rc.1 覆盖 0.3.0-rc.1（issue #48 的宿主版本）')
+  check(satisfiesRange('0.3.1-rc.1', '^0.3.0-rc.1') === false, '⚠ 严格语义：^0.3.0-rc.1 不覆盖 0.3.1-rc.1（另需显式加线）')
   check(satisfiesRange('0.1.0-rc.6', '^0.1.0-rc.6 || ^0.1.5-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1') === true, 'OR 列表覆盖首条线')
   check(satisfiesRange('0.1.5-rc.3', '^0.1.0-rc.6 || ^0.1.5-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1') === true, 'OR 列表覆盖 0.1.5 线的补丁预发布')
   check(satisfiesRange('4.0.4', '^4.0.1') === true, '^4.0.1 覆盖 4.0.4（正式版比较）')
@@ -127,6 +139,9 @@ console.log('B · 每个 peer 范围覆盖全部已验证版本线')
     for (const line of VERIFIED_LINES) {
       check(satisfiesRange(line, peers[name]) === true, `${name} 覆盖 ${line}`)
     }
+    for (const line of API_CHECKED_LINES) {
+      check(satisfiesRange(line, peers[name]) === true, `${name} 覆盖已核对 API 面的 ${line}`)
+    }
     check(satisfiesRange(TARGET, peers[name]) === true, `${name} 覆盖当前官方最新 ${TARGET}`)
   }
   for (const name of ['@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-primitives']) {
@@ -135,13 +150,14 @@ console.log('B · 每个 peer 范围覆盖全部已验证版本线')
   check(satisfiesRange(CORDIS_VERSION, peers['@deepseek-ai/cordis'] || '') === true, `cordis 范围覆盖运行时实际版本 ${CORDIS_VERSION}`)
 }
 
-console.log('C · 不越界（不声明未实测的版本线）')
+console.log('C · 不越界（只声明已验证 / 已核对 API 面的线）')
 {
   const peers = pkg.peerDependencies || {}
   for (const name of Object.keys(peers)) {
     if (name === '@deepseek-ai/cordis') continue
-    check(satisfiesRange('0.3.0-rc.1', peers[name]) === false, `${name} 不声明 0.3 线（未验证）`)
-    check(satisfiesRange('1.0.0', peers[name]) === false, `${name} 不声明 1.x（未验证）`)
+    for (const line of UNCOVERED_LINES) {
+      check(satisfiesRange(line, peers[name]) === false, `${name} 不声明 ${line}（既未实测也未核对）`)
+    }
   }
 }
 
