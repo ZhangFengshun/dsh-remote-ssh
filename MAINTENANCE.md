@@ -90,6 +90,43 @@ mkdir / noclobber / test / wc / mv / rm / home），40 项里撞出真缺陷：
 `Connection timed out`（若旧池化会话没被关，就会从旧会话秒回 —— 这条才是 #43 的决定性证据）→
 4. 改回端口后命令恢复 → 5. 删除临时条目、条数复原。全程不碰用户已有连接。
 
+### 2.4.55 发布实据（2026-12-12，issue #48：DSH 0.3.0-rc.1 装不上）
+
+**来源**：#48 由 `dsh-plugin-hub` 安装器代提交。0.3.0-rc.1（`next` 渠道）用户装 2.4.54 时，宿主报
+`Plugin … is incompatible with dsh 0.3.0-rc.1: requirements {...}` 并整条拒绝。
+
+**根因**：三个 DSH peer 范围只列到 `^0.2.1-rc.1`；caret 在 0.x 上按 minor 提升，`^0.2.x` 的上限是 `<0.3.0`。
+
+**修法**：三个 peer 各追加 `|| ^0.3.0-rc.1`；不声明 `0.3.1-rc.1` / `1.x`（越界会让不兼容宿主照样装上）。
+
+**依据（依赖面比对，非运行实测）**：
+- `dsh-tools@0.3.0-rc.1`：`DefineToolOptions` 相对 0.2.2 只新增可选 `host`/`guidance`，`defineTool` 仍在；
+- `dsh-client-ui-primitives@0.3.0-rc.1`：client bundle 仍导出 `Modal`；
+- `dsh-client-locale@0.3.0-rc.1`：仍有 `register`/`bind`/`subscribe`/`getSnapshot`。
+
+**验证**：`manifest-compat` 50 → **54 条**（新增 `API_CHECKED_LINES`，与 `VERIFIED_LINES` 分开）；全量
+**51 文件 / 2878 断言 / 0 失败**；CI `48995567593` success；三方哈希一致。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | `37edd8e`（5 文件 +48/−9） |
+| npm tarball | shasum `c80efda3cb375e3519a7d8688152100157579ebf`，8 文件，363,759 B，解开 1,051,653 B |
+| tag / Release | `v2.4.55`（annotated，tag 对象 `fbd4a7dc…`），Release Latest |
+| 本地 profile | 已装 2.4.55；**宿主未重启 → 运行中仍是 2.4.54** |
+| 回帖 | issue #48 comment `7655324691` |
+
+**这一轮的关键事实（下轮直接可用）**：
+
+1. **桌面端升级渠道不用改配置**：`resources/app-update.yml` 是 `channel: nightly`，而
+   `https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml` 当天已指向 `0.3.0-rc.1`
+   （`releaseDate 2026-12-12T11:11:47Z`，安装包 311 MB）。「切 next」= 装这个 nightly 版本。
+2. **升到 0.3 之前必须核对所有已装插件的 peer 覆盖**（同一个门会连带拒掉别的插件）。2026-12-12 实测：
+   `dsh-better-sidebar 0.33.0`（16 个 peer 均 `^0.2.2-rc.2`，连 `0.34.0-alpha.4` 也只到 `^0.2.3-alpha.4`）、
+   `dsh-skill-mcp-panel 2.4.0`（只到 `^0.2.3-0`）都不覆盖 0.3 → 升级后文件页签/技能面板会消失；
+   `dsh-usage-panel` / `dsh-restart-now` / 本地定制包没有 DSH peer，不受门限制。
+3. **`@deepseek-ai/dsh@0.3.0-rc.1` 在 npm 上只有 9.7 MB**（`next` 标签），`engines.node` 要求 `^24.22.3`，
+   而本机内建运行时是 24.21.0 —— 想旁路验证 0.3 需要另装一个符合要求的 node。
+
 ### 2.4.54 发布实据（2026-12-10，PR #46 Windows 保存/上传修复 + PR #47 设置页重画）
 
 **来源**：同一贡献者 `veteranSalute` 的两个 PR。按贡献者本人两天内在两台 Windows 真机（Win10 + WinServer，
