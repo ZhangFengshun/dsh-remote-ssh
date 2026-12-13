@@ -2,6 +2,35 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.57] — 2026-12-13
+
+### 修复：better-sidebar 0.34.0 的两个新 git 端点没有接管（远程会话会读/写本地镜像）
+
+`dsh-better-sidebar` 升到 0.34.0（正式适配 DSH 0.3 的版本）后，客户端新增两个 `git.*` 端点，
+本插件此前只接管到 0.28.x 那批 —— 不接管的路由会**落到上游宿主实现**，也就是在**本地镜像**上跑 git：
+
+| 端点 | 客户端用途 | 不接管时的后果 |
+|---|---|---|
+| `git.init` | 空目录里「初始化仓库」 | `git init` 只在**本地镜像**里建仓库，远端仍是空的；面板随后把这个镜像仓库当真 |
+| `git.commit-info` | 提交图里点开某个提交看详情 | 详情来自**本地镜像**的提交，镜像落后于远端时标题/作者/正文都是旧的 |
+
+| 项 | 行为 |
+|---|---|
+| 注册 | `GIT_METHODS` 增加 `init`、`commit-info`（21 → 22 项），两个端点按既有 `git.<m>` 路由注册，信任围栏不变 |
+| `git.init` | 语义照上游：先 `rev-parse --git-dir` 探测，**已是仓库就什么都不做**；不是仓库才 `git init`。远程会话随后清掉该连接的仓库发现缓存（否则面板仍判「不是仓库」）并失效子树缓存；本地会话只 init，不碰远端缓存 |
+| `git.commit-info` | 一次 `git show -s --no-color --decorate=short --format=%H%x00%P%x00%an%x00%ai%x00%s%x00%D%x00%B --end-of-options <hash>`，解析成与上游**同字段**的对象（`hash` 前 7 位 / `hashFull` / `parents[]` / `subject` / `author` / `date` / `refs[]` / `message`）；`HEAD -> main` 拆成两个名字；`--end-of-options` 防止 caller 传的 hash 被当成选项 |
+
+**验证**：
+
+- 新增 `tests/git-init.test.mjs`（**32 条**）：注册、语义（远程/本地 × 已是仓库/不是仓库 四象限）、
+  探测失败才 init、init 失败照常抛 `git-error`、仓库发现缓存只清本连接、4 项变异控制；
+- 新增 `tests/git-commit-info.test.mjs`（**32 条**）：`GIT_METHODS`、解析器行为（合并提交双父 / 根提交空父 /
+  `HEAD -> main` 拆分 / 正文内部换行保留 / 只去掉 git 附加的末行换行）、端点语义（单次往返、
+  参数形状、hash 缺失与空白都拒绝）、5 项变异控制；
+- 既有 `sidebar-0250-endpoints` / `sidebar-0282-history` 里「与上游 0.34.0 对拍」的断言随之转绿
+  （它们本来就盯着「上游有、我们没接管」的缺口，这次正是被它们先抓出来的）；
+- 全量 **54 文件 / 2980 断言 / 0 失败**。
+
 ## [2.4.56] — 2026-12-13
 
 ### 新增：会话面板「环境」区显示远程连接与远端路径（DSH 0.3）
