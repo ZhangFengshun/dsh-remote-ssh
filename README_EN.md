@@ -173,6 +173,10 @@ Returns `{ ok, exitCode, stdout, stderr, error, truncated, isTimeout }` — e.g.
 
 ## Model Tools
 
+**Connection:** Match the name and authentication method in `remote_ssh_profiles` and pass the returned `id` as `profileId`. Multiple profiles can share a host. The plugin uses the saved password or key without exposing a password to the model. Inline `host` + `user` is key-only; standalone `scp` does not inherit plugin passwords.
+
+**Transfer:** For complete text, use `remote_ssh_write` directly (overwrites; parent must exist) and verify with `remote_ssh_cat`. Prefer absolute remote paths with an explicit connection. Reserve `remote_ssh_push` for workspace mirror transfers and narrow them with `paths`.
+
 | Tool | Purpose |
 | --- | --- |
 | `remote_ssh_profiles` | List saved connections + current session's remote workspace context |

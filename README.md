@@ -173,6 +173,10 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 
 ## 模型工具
 
+**选择连接**：先用 `remote_ssh_profiles` 核对名称和认证方式，把返回的 `id` 作为 `profileId`。同一主机可能有多条配置。插件自动使用已保存的密码或密钥，无需把密码发给模型。单独传 `host` + `user` 只走密钥；自行运行的 `scp` 不会继承插件密码。
+
+**选择传输方式**：已有完整文本时，用 `remote_ssh_write` 直接写入远端（会覆盖，父目录须存在），用 `remote_ssh_cat` 回读。显式指定连接时建议传远端绝对路径。只有从工作区镜像批量推送时才需要 `remote_ssh_push`，用 `paths` 限定范围。
+
 | 工具 | 用途 |
 | --- | --- |
 | `remote_ssh_profiles` | 列出连接配置 + 当前会话远程工作区上下文 |
