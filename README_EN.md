@@ -185,6 +185,8 @@ Returns `{ ok, exitCode, stdout, stderr, error, truncated, isTimeout }` — e.g.
 | `remote_ssh_ls` | List remote directory |
 | `remote_ssh_cat` | Read remote file |
 | `remote_ssh_write` | Write remote file |
+| `remote_ssh_upload` | Local workspace → remote, one file (including binary) |
+| `remote_ssh_download` | Remote → local workspace, one file (including binary) |
 | `remote_ssh_grep` | Search remote file contents |
 | `remote_ssh_glob` | Find remote files by glob |
 | `remote_ssh_mkdir` | Create remote directory |
@@ -193,7 +195,14 @@ Returns `{ ok, exitCode, stdout, stderr, error, truncated, isTimeout }` — e.g.
 | `remote_ssh_sync` | Sync remote to local mirror (**whole tree**: narrow it with `paths`/`exclude`, oversized roots are refused, mirror-only files are never deleted silently) |
 | `remote_ssh_push` | Push local mirror back to remote (the plugin's own `.remote-ssh.json` and placeholder `README.md` are always excluded) |
 
-In a remote-workspace session, `profileId` and other connection params can be omitted. All file/command tools run over the persistent SSH session pool + result cache; `remote_ssh_exec` measures ≈15× faster per command.
+In a remote-workspace session, `profileId` and other connection params can be omitted. `remote_ssh_exec` uses the persistent SSH session pool and measures ≈15× faster per command.
+
+### Single-file transfers
+
+Example: `remote_ssh_upload({profileId: "<saved id>", localPath: "dist/logo.png", remotePath: "/tmp/logo.png"})`. Use `remote_ssh_download` for the reverse direction; the path names keep the same meanings. Both reuse a saved password or key without requiring a mirror. Omit `profileId` in a remote workspace for workspace-relative remote paths.
+
+- Requires GNU/Linux on the remote (Bash and GNU coreutils) and DSH byte I/O, working directory and sandbox policy services. Local paths must be inside the session workspace; read-only sessions are rejected. Limit: 4 MiB per file, one-shot SSH with a 120-second transfer timeout, cancellation and no automatic retries.
+- No overwrite by default. Uploads require an existing parent, reject symlink targets and publish only after SHA-256 verification. `overwrite: true` replaces the file (normally mode 0600; permissions, ownership and ACLs are not preserved). Check the destination after a disconnect. Downloads check length and SHA-256 before an atomic DSH write; overwrite does not bypass observation or version checks.
 
 ## `@` File Reference Completion
 

@@ -185,6 +185,8 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 | `remote_ssh_ls` | 列举远程目录 |
 | `remote_ssh_cat` | 读取远程文件 |
 | `remote_ssh_write` | 写入远程文件 |
+| `remote_ssh_upload` | 本地工作区 → 远端，单文件（含二进制） |
+| `remote_ssh_download` | 远端 → 本地工作区，单文件（含二进制） |
 | `remote_ssh_grep` | 搜索远程文件内容 |
 | `remote_ssh_glob` | 查找远程文件 |
 | `remote_ssh_mkdir` | 创建远程目录 |
@@ -193,7 +195,14 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 | `remote_ssh_sync` | 远端同步到本地镜像（**整树**：可用 `paths`/`exclude` 收窄，体积超限会被拒，镜像独有文件默认不删） |
 | `remote_ssh_push` | 本地镜像推送回远端（自动排除插件自有的 `.remote-ssh.json` 与占位 `README.md`） |
 
-远程工作区会话中调用工具可免填 `profileId` 等连接参数；全部文件/命令类工具走持久 SSH 会话池 + 结果缓存，`remote_ssh_exec` 单命令实测 ≈15× 提速。
+远程工作区会话中调用工具可免填 `profileId` 等连接参数。`remote_ssh_exec` 使用持久 SSH 会话池，单命令实测 ≈15× 提速。
+
+### 单文件传输
+
+上传示例：`remote_ssh_upload({profileId: "<已保存连接 id>", localPath: "dist/logo.png", remotePath: "/tmp/logo.png"})`。下载用 `remote_ssh_download`，两个路径仍分别指本地和远端。复用连接的密码或密钥，不要求本地镜像。在远程工作区中省略 `profileId` 才能使用工作区相对远端路径。
+
+- 需要 GNU/Linux 远端（Bash、GNU coreutils）和提供字节读写、工作目录及沙箱策略服务的 DSH；只读会话不可用。本地路径限制在会话工作区内。单文件 ≤4 MiB，独立 SSH 连接，传输等待 120 秒，支持取消，失败不自动重试。
+- 默认不覆盖。上传到已有父目录，SHA-256 校验后才发布，目标不能是符号链接；`overwrite: true` 替换的是整个文件（新文件通常为 0600，不保留原权限、所有者或 ACL）。连接中断后请先核对目标状态。下载校验长度和 SHA-256 后由 DSH 原子写入；即使指定覆盖也受读取和版本检查约束。
 
 ## `@` 文件引用补全
 
