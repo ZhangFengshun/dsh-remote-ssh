@@ -3,6 +3,29 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.59 发布实据（2026-12-23 夜间维护，上游漂移：better-sidebar 0.36.0 三个新端点）
+
+**来源**：无新 issue/PR（open 仅 #41，最后动态 2026-12-02 已回帖、无新回复；PR #49 已于 2.4.58 合并）。按「升级 better-sidebar 后必做对拍」处理 2.4.58 遗留待办：`dsh-better-sidebar@latest` = **0.36.0** 新增 `fs.realpath` / `git.repositories` / `git.publish`，0.36.0 跑全量红 4 条（`sidebar-0250-endpoints` C8/C9、`sidebar-0282-history` D5/D6）。先把 `~/.dsh/profiles/ci-deps` 重装为 `dsh-better-sidebar@0.36.0 yaml@2.9.1 @deepseek-ai/schemastery@3.18.4` 复现红灯，再实现并转绿。
+
+**代码要点**（详见 CHANGELOG [2.4.59]）：`GIT_METHODS` 22 → 24（`repositories`、`publish` 插在 `init`/`commit-info` 之前，保持既有测试变异锚点）；fs exact 路由 10 → 11（`fs.realpath`）。
+- `fs.realpath`：本地/远端两分支同一口径 = `localPathOf`（按会话 cwd / 镜像根归一）+ `realpathOrInput`（本机镜像 realpath，失败回落输入）；**不发 SSH**（返回值交给本机桌面宿主做 open-with/reveal，与未接管时上游宿主行为一致）。import 新增 `realpath`（node:fs/promises）。
+- `git.publish`：`git remote` → `origin` 优先 / 否则首个 → `git push --set-upstream <remote> HEAD`；无远端抛 `{code:"git-error", message:"no remote configured"}`；不改工作树 → 不失效缓存；走 handler 的 `run`/`cwd`（远端即 `effective.remoteDir`，带 `repoRoot` 时映射到选中子仓库）。
+- `git.repositories`：远端 = `discoverRemoteRepoRoots`（复用 issue #40 扫描，60 s 缓存）+ `rev-parse --show-toplevel` 探测 → 去重排序（toplevel 在前）→ **一条**摘要脚本（每根 `BEGIN i` / `LOC` / `STATUS` / `REMOTES` / `TAGS` / `END` 或 `FAIL`，status 含 NUL 先落 `$T.st.i`）→ `parseRepoSummaryBlocks` + `summarizeRepoStatus`（`# branch.oid` 取 oid、`parsePorcelainV2Z` 取分支/游离/跟踪；游离且有 `tag --points-at HEAD` 记 tag，否则 commit 前 8 位）；`root`/`parentRoot` 经 `mirrorRootOf` 映射回镜像路径；位置三行 `git-dir`/`git-common-dir`/`show-superproject-working-tree` 判 `repository` / `worktree`（common-dir 与 git-dir 不同，parent=dirname(common-dir)）/ `submodule`（superproject）；单根失败跳过、摘要脚本 SSH 失败抛 `git-error`。**发现始终用会话工作区根（`remote` 而非 `effective`）**——上游 `git.repositories` 用 `gitCwdOf(payload)`，客户端带的已选中 `repoRoot` 不缩小发现范围。本地 = JS 复刻同一套 BFS（`readdir` + realpath，跳过 `.` 开头与 `node_modules`）+ `localRepositorySummary`（真 git；`localRootIdentity` 把 `C:/x` 与 `C:\x` 视为同一路径）。
+
+**验证**：新增 `tests/fs-realpath.test.mjs` **27 条**、`tests/git-publish.test.mjs` **36 条**、`tests/git-repositories.test.mjs` **84 条**（含变异负向控制、真 git 临时仓库端到端）；全量 **58 文件 / 3164 断言 / 0 失败 / 无 SKIP**（本机含 WSL，0.36.0 对拍；基线 55/3017 → +3 文件 / +147 条）；CI `51340116576` success（3125 通过 / 0 失败；`unicode-names` 整文件跳过 + `wrapper-terminal` 1 处跳过 = 无 WSL 前提）；`node --check lib/index.js`、`git diff --check`、CRLF=0 通过。本机无运行中的 DSH 宿主，未做真机界面验证。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `2c6590e`（8 文件，+1313 / -6） |
+| npm tarball | shasum `352623ed3934755fe3c2a076f5ac08ce5fe29ef6`，8 文件，381.8 kB，解开 1.1 MB |
+| `lib/index.js` SHA256 | `2a3e03f2161a722fb77a3fa64925f0209e7a4389b5f323e20592bda59e7fbbde`（仓库 = tarball 一致；git blob `444498b5…`） |
+| `lib/client.js` SHA256 | `2a65a18f2929f65c4708816c48a56c91d059579ed7eca8a5b68da52160c582ba`（未改动） |
+| tag / Release | `v2.4.59`（annotated，tag 对象 `6de4d2d6…`，指向 `2c6590e`），Release 已建，`releases/latest` = `v2.4.59`（正式版**不带** `--latest=false`，核对通过） |
+| npm 公开 | 版本级 URL 200（发布后约 2 分钟，12 次 ×10 s 轮询）、`dist-tags.latest = 2.4.59`、回下载 tgz sha1 = 发布 shasum、解包后 `lib/index.js` SHA256 逐字节一致 |
+| 上游对拍 | `upstream-drift` 最近一次（2026-12-21）success；本次本机用 `@latest`=0.36.0 全量对拍通过；`tests.yml` 仍钉 0.26.1（未改工作流） |
+
+**遗留**：上游若再发新端点由 weekly `upstream-drift` 盯；#41 仍等贡献者设计稿；本机 `ci-deps` 现为 0.36.0（与 `@latest` 同步），下次发版窗口如上游再升级需重装钉版复测。
+
 ### 2.4.58 发布实据（2026-12-23，PR #49：remote_ssh_upload / remote_ssh_download 单文件传输）
 
 **来源**：外部贡献 PR #49（`1cy3ish`，fork `docs/ssh-profile-guidance`，2 个提交 `3467f30` 文档 + `be14188` 特性），提供「复用已保存 SSH 认证的单文件上传/下载」模型工具与工具说明/README 改写。
@@ -592,6 +615,7 @@ PR 工作流对首次贡献者默认 `action_required`，由维护者放行后 *
 直接读 `body.workspaces` 会得到 undefined 并误判成"0 个工作区"（`fs.*` 同样是 `value` 信封）。
 ### 端点接管清单（截至 2.4.44）
 
+- **2.4.59 接 better-sidebar 0.36.0 的 3 个端点**：`fs.realpath`（fs exact 路由 10 → 11）、`git.repositories` / `git.publish`（`GIT_METHODS` 22 → 24；0.34.0 的 `git.init` / `git.commit-info` 已在 2.4.57 接管，20 → 22）。`git.repositories` 的远端发现始终以**会话工作区根**为准（客户端带的已选中 `repoRoot` 不缩小范围）。详见 §2.4.59 发布实据与 CHANGELOG [2.4.59]。
 - **2.4.43 无新增/变更路由**：两项修复都在工具层与连接层（取消信号、askpass 落点），HTTP 端点与 output schema 均未变，路由数仍为 **32**。
 
 - **2.4.37 – 2.4.39 期间无新增/变更路由**：三版只改内部逻辑与客户端渲染（角标认行方式、id 漂移自愈、壳层删区联动）；2.4.39 的联动挂在 `workspaceRegistry.delete` 服务方法上，不是 HTTP 端点，`getPrefs` 只是多回一个 `deleteSync` 字段。
