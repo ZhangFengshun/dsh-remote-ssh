@@ -12,7 +12,7 @@
  *      真失败仍回退、signal 透传给一次性连接
  *   C. runTarPipe（sync/push 的 tar 管道）：取消时两端 terminate 并返回 isAbort
  *   D. signalRunner / toolContext 的信号透传
- *   E. 源码接线：13 个工具里 11 个走 SSH 的都接了信号；顺序不变量（abort 分支在回退之前）
+ *   E. 源码接线：走 SSH 的工具都接了信号；顺序不变量（abort 分支在回退之前）
  *   M. 变异负向控制：删掉 abort 分支 / 删掉工具接线 → 断言必须变红
  */
 import { readFileSync } from 'node:fs'
@@ -380,7 +380,7 @@ function grab(text, name) {
 
 // ---------------------------------------------------------------- E. 源码接线
 {
-  console.log('E. 源码接线（11 个走 SSH 的工具都要接信号）')
+  console.log('E. 源码接线（走 SSH 的工具都要接信号）')
   const SSH_TOOLS = ['remote_ssh_exec', 'remote_ssh_ls', 'remote_ssh_cat', 'remote_ssh_write', 'remote_ssh_grep',
     'remote_ssh_glob', 'remote_ssh_mkdir', 'remote_ssh_delete', 'remote_ssh_move', 'remote_ssh_sync', 'remote_ssh_push']
   const regions = {}
@@ -421,10 +421,15 @@ function grab(text, name) {
   check(/remoteSyncDown\(subprocess, signalRunner\(sig\)/.test(src) && /remoteSyncUp\(subprocess, p, ws\.remotePath, ws\.mirrorPath, syncOptsFrom\(ws, args\), sig\)/.test(src),
     'E sync / push 工具把 signal 交给底下两层')
 
-  // 13 个工具：profiles / kill 不需要信号（一个读设置、一个关会话）
+  // 单文件工具透传完整 exec；profiles / kill 不需要信号（一个读设置、一个关会话）
+  const transfers = ['remote_ssh_upload', 'remote_ssh_download']
+  for (const name of transfers) {
+    const start = src.indexOf('name: "' + name + '"')
+    check(start >= 0 && src.slice(start, start + 500).includes('=> transfer(args, exec,'), 'E ' + name + ' 透传 exec')
+  }
   const allTools = [...src.matchAll(/name: "(remote_ssh_[a-z_]+)"/g)].map((m) => m[1])
-  check(allTools.length === 13, 'E 工具总数仍是 13（' + allTools.length + '）')
-  check(allTools.filter((t) => SSH_TOOLS.indexOf(t) >= 0).length === 11, 'E 其中 11 个走 SSH')
+  check(allTools.length === 15, 'E 工具总数 15（' + allTools.length + '）')
+  check(allTools.filter((t) => [...SSH_TOOLS, ...transfers].includes(t)).length === 13, 'E 其中 13 个走 SSH')
 
   // M. 变异负向控制：断言必须有牙
   const mutated1 = src.replace(/if \(e && e\.isAbort\) \{[\s\S]*?return aborted\(\);\n      \}/, '')
