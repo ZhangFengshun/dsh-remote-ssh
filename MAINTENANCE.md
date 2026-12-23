@@ -3,6 +3,39 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.60 发布实据（2026-12-23，沙箱真机验证发现 DSH 0.3.0-rc.4 槽位冲突）
+
+**来源**：2.4.59 发布后按要求在隔离沙箱做真机验证：官方 CLI `@deepseek-ai/dsh@0.3.0-rc.4` + `dsh-web-app` + `dsh-better-sidebar@0.36.0` + 本插件，独立 `DSH_HOME` 与一次性 profile、回环临时端口、临时 SSH 主机/客户端密钥；宿主通过启动 token 换签名 Cookie，按 `x-requested-with: XMLHttpRequest` 调 `/remote-ssh/api/*` 与 `/sidebar/api/*`，另用无头 Chrome CDP 做前端引导冒烟。
+
+**真机发现**：前端加载阶段抛未捕获异常 `list slot "conversation.session.panel.environment.row" already has an entry with id "project" at priority 0 (registered by …) — register at a different priority to shadow it (lowest renders)`。
+
+**根因**：2.4.56 接管内置 `project` 行时复用了同 id + 默认 `priority: 0`；0.3.0-rc.4 `SlotCore.register` 对 list 槽位要求同 id 必须在不同 priority，同优先级直接抛错（内置 `ProjectRow` 不带 priority 默认 0）。**修复**：客户端注册改为 `id: "project", priority: -100`（与 `directoryFlow` 遮蔽同款；`entriesOfSlot` 按 priority 升序同 id 只留第一个 → 低于内置 0 先渲染，卸载后内置行露出）。仅改 `lib/client.js`，`lib/index.js` 与 2.4.59 逐字节一致。
+
+**验证**：
+- `tests/env-remote-row.test.mjs` 38 → **41 条**：B 段断言 `id:"project"` + `priority:-100` + `order:0`；D 段新增变异控制（删 priority 行退回默认 0 → 负向断言失配）；全量 **58 文件 / 3167 断言 / 0 失败 / 无 SKIP**；CI `51343542952` success。
+- **沙箱真机复验（2.4.60）**：宿主实际下发的插件 bundle 含 `priority: -100`；无头 Chrome 全新 user-data-dir 加载 → **0 未捕获异常 / 0 console error / 0 console API error**，标题 `DeepSeek Harness`，正文含工作区名，无 `Failed to load plugins` / `did not activate`。
+- **端点真机实测（真实 HTTP 打到运行中宿主，含真实 SSH 到回环临时 sshd）**：
+  - `fs.realpath`：本地会话相对路径 → 200 归一化绝对路径；`..` 归一、不存在路径回落输入、缺 `path` 400；远程会话相对路径 → 200 解析到镜像路径（真实文件）；连接计数不变（零 SSH）。
+  - `git.repositories`：本地工作区 → 4 条（含嵌套仓库、游离 tag `v9`、`hasRemotes` 布尔），跳过隐藏目录与 `node_modules`；远程工作区走真实 SSH → 3 条且 `root` 映射为镜像路径，大小写/类型正确；带 `repoRoot` 仍返回全工作区（验证发现范围以工作区根为准）；单次约 1.3 s。
+  - `git.publish`：本地有远端子仓库 → 200 `{ok:true}`，bare 仓库 `refs/heads/main` == 子仓库 HEAD，`branch.main.remote/merge` 已设；无远端仓库 → HTTP 500 `git-error "no remote configured"`；远程带 `repoRoot` → 200 `{ok:true}`，远端 bare ref 与 HEAD 一致且 upstream 已设；远程不带 `repoRoot`（工作区根非仓库）→ HTTP 500 `git-error fatal: not a git repository`。
+  - `POST /remote-ssh/api/listProfiles` → 200 `{ok:true, profiles:[]}`。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `a1360d3`（6 文件：package.json、lib/client.js、tests/env-remote-row.test.mjs、CHANGELOG.md、README.md、README_EN.md；MAINTENANCE.md 为后续文档提交） |
+| npm tarball | shasum `8fc2371c1d3a1716b1f08f15cfacc669c0015b93`；发布后版本级 URL 200、`dist-tags.latest = 2.4.60`、回下载 tgz sha1 一致、解包 `lib/client.js` 逐字节一致 |
+| `lib/index.js` SHA256 | `2a3e03f2161a722fb77a3fa64925f0209e7a4389b5f323e20592bda59e7fbbde`（与 2.4.59 相同） |
+| `lib/client.js` SHA256 | `f759099cac75f00fa400e20dbd8d537b79839c766db73ab68defd8c36d8b71a3`（2.4.59 为 `2a65a18f…`） |
+| tag / Release | `v2.4.60`（annotated，指向 `a1360d3`），Release 已建，`releases/latest` = `v2.4.60`（正式版不带 `--latest=false`） |
+
+**这次踩的坑**：
+
+1. **修完后旧无头 Chrome profile 复验仍报同一条异常**：异常堆栈里 bundle `rev` 是旧值，而宿主当前 `index.html` 指向新 `rev` —— 旧的 Chrome user-data-dir 仍加载了旧页面/bundle（CDP `Network.clearBrowserCache` + `setCacheDisabled` 未足以绕开），换全新 user-data-dir 后 0 异常。真机复验改代码后务必换全新浏览器 profile（或新 target 并核对实际加载 bundle 的 rev / 内容）。
+2. **别只看自动化的「无报错」**：本次若没加无头浏览器引导冒烟，真实 0.3 宿主上的客户端槽位冲突不会被 Node 单测发现（测试只断言源码里注册参数）；发版前沙箱真机栈应保留为固定检查项。
+3. **Windows OpenSSH 客户端权限 / known_hosts 副作用**：临时客户端私钥需 `icacls` 收紧 ACL 否则报 Bad permissions；真实 `~/.ssh/known_hosts` 会被写入本次临时主机的条目，验证后按行精确清理。
+
+**遗留**：会话面板内 `EnvRemoteRow` 的实际渲染未逐像素/交互检查（仅确认前端 0 异常启动 + bundle 正确 + 端点真机返回）；沙箱内一次性文件/进程已清理。
+
 ### 2.4.59 发布实据（2026-12-23 夜间维护，上游漂移：better-sidebar 0.36.0 三个新端点）
 
 **来源**：无新 issue/PR（open 仅 #41，最后动态 2026-12-02 已回帖、无新回复；PR #49 已于 2.4.58 合并）。按「升级 better-sidebar 后必做对拍」处理 2.4.58 遗留待办：`dsh-better-sidebar@latest` = **0.36.0** 新增 `fs.realpath` / `git.repositories` / `git.publish`，0.36.0 跑全量红 4 条（`sidebar-0250-endpoints` C8/C9、`sidebar-0282-history` D5/D6）。先把 `~/.dsh/profiles/ci-deps` 重装为 `dsh-better-sidebar@0.36.0 yaml@2.9.1 @deepseek-ai/schemastery@3.18.4` 复现红灯，再实现并转绿。
