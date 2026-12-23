@@ -2,6 +2,33 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.58] — 2026-12-23
+
+### 新增：单文件上传 / 下载模型工具（`remote_ssh_upload` / `remote_ssh_download`，PR #49）
+
+来自外部贡献 PR #49（1cy3ish）：模型此前要把本地二进制或已有文件送到已保存连接，只能绕道镜像同步或让用户自己跑 `scp` —— 而单独跑 `scp` 不会继承插件保存的密码，容易被误判成「插件不能传文件」。本版新增两个单文件传输工具，并同步改写相关工具说明与 README（引导复用已保存连接的 `profileId`、完整文本直接 `remote_ssh_write`）。
+
+| 工具 | 方向 | 行为 |
+|---|---|---|
+| `remote_ssh_upload` | 本地工作区 → 远端 | 复用 `profileId` 已保存的密码/密钥；远端路径作为独立 argv 传入 `$1`、单引号防注入；默认不覆盖（`ln -T` 原子 create-if-absent），`overwrite: true` 时同目录 `mktemp` 临时文件 + SHA-256 校验后 `mv -fT` 原子替换；目标不能是符号链接；父目录须存在；落盘文件通常为 0600（不保留原权限/所有者/ACL） |
+| `remote_ssh_download` | 远端 → 本地工作区 | 远端 `stat` + `head -c … \| sha256sum` + `base64 -w0` 一次往返；本地校验长度与 SHA-256 后经 DSH 写入意图（`fs/write-intent`）与 `fs.writeBytes` 原子写入；成功后发 `fs/observed`；默认不覆盖，`overwrite` 仍受版本检查约束 |
+
+| 项 | 行为 |
+|---|---|
+| 连接 | 只接受已保存连接 `profileId` 或当前远程工作区（可省略 `profileId`，远端路径相对工作区根）；**显式传入无效 `profileId` 不回退到工作区**；不接受临时 `host`/`user` 参数 |
+| 本地边界 | 只允许当前本地 DSH 会话工作区内的路径（`workingDirectory.ensure` + `sandboxPolicy.resolve` + `fs.contains` 校验），拒绝只读会话、拒绝 `.remote-ssh.json` 插件配置文件、拒绝非本地会话/非本地 exec host |
+| 远端要求 | 仅 GNU/Linux（Bash + GNU coreutils）；`isWinRemote` 探测为 Windows 远端时明确拒绝并提示用文件面板；单文件上限 4 MiB（超限直接报错，不截断） |
+| 传输与取消 | 一次性 SSH（不进命令池、不自动重试），120 s 等待超时，透传 `exec.signal`（含远端系统探测阶段）；上传后使该路径的读/列举缓存与写回指纹失效；SSH 断开时目标可能已发布，错误信息会提示先核对 |
+| 不改动既有链路 | 文本写入、镜像同步、认证逻辑均不变；无新依赖，数据不经过模型 |
+
+**验证**：
+
+- 新增 `tests/file-transfer.test.mjs`（**35 条**）：工具注册与参数形状、上传/下载端到端（假 DSH 服务 + 假 SSH 边界）、只读/工作区外/插件元数据/Windows 远端/大小守卫/取消/无覆盖/写意图保留/坏帧/截断不落盘/断线不重试等拒绝路径，以及 WSL 真跑 GNU 上传下载脚本往返（无 Bash/WSL 时具名跳过）；
+- 既有 `cancel.test.mjs` / `windows-remote.test.mjs` 的工具计数与 `isWinRemote` 接线断言同步更新（工具总数 13 → 15）；
+- 全量 **55 文件 / 3017 断言 / 0 失败**（本机含 WSL）；CI（windows-latest 无 WSL）**2978 通过 / 0 失败**，跳过项均为无 WSL 前提（`unicode-names` 整文件、`file-transfer` 的 WSL 段、`wrapper-terminal` 的 WSL 场景）；
+- 复核时对照 `@deepseek-ai/dsh-*@0.3.0-rc.1` 与 `0.3.0-rc.4` 的类型声明确认 `fs.writeBytes(…, sandboxPolicy)`、`fs/write-intent`、`fs/observed`、`fs.sandboxMode`、`workingDirectory.host/ensure`、`sandboxPolicy.resolve` 签名一致；
+- 已知边界：远程工作区会话里下载写入的是本地镜像（`fs.writeBytes` 不经插件的写回桥，不回推远端）；本版未在运行中的 DSH 宿主做实机验证。
+
 ## [2.4.57] — 2026-12-13
 
 ### 修复：better-sidebar 0.34.0 的两个新 git 端点没有接管（远程会话会读/写本地镜像）
