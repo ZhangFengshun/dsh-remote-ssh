@@ -3,6 +3,34 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.58 发布实据（2026-12-23，PR #49：remote_ssh_upload / remote_ssh_download 单文件传输）
+
+**来源**：外部贡献 PR #49（`1cy3ish`，fork `docs/ssh-profile-guidance`，2 个提交 `3467f30` 文档 + `be14188` 特性），提供「复用已保存 SSH 认证的单文件上传/下载」模型工具与工具说明/README 改写。
+
+**处理方式**：先本地独立复核（detached worktree 全量 55 文件 / 3017 通过 / 0 失败；对照 `@deepseek-ai/dsh-*@0.3.0-rc.1` 与 `0.3.0-rc.4` 的类型声明核对 `fs.writeBytes(…, sandboxPolicy)` / `fs/write-intent` / `fs/observed` / `fs.sandboxMode` / `workingDirectory.host/ensure` / `sandboxPolicy.resolve` 签名一致；安全面检查通过），随后经维护者批准首次贡献者的 `tests` workflow（run `50997612198`，action_required → success：2978 通过 / 0 失败，跳过均为无 WSL 前提），在 PR 回帖（comment `7974819878`）后以 merge commit `79aac40` 合并（保留作者提交），再由维护者补 2.4.58 版本段 / README 安装号并发布。
+
+**代码要点**（详见 CHANGELOG [2.4.58]）：`remote_ssh_upload` / `remote_ssh_download`；只接受已保存 `profileId` 或当前远程工作区（显式 id 无效不回退、不接受临时 host/user）；本地路径限当前本地会话工作区（`workingDirectory.ensure` + `sandboxPolicy.resolve` + `fs.contains`），拒绝只读会话 / `.remote-ssh.json` / 非本地 exec host；远端仅 GNU/Linux（`isWinRemote` 拒绝）、≤4 MiB、一次性 SSH + 120 s 超时 + 透传取消 + 不自动重试；上传默认不覆盖（`ln -T`），覆盖走 `mktemp` + SHA-256 + `mv -fT`；下载本地校验长度与 SHA-256 后走 `fs.writeBytes`（含 `fs/write-intent`）并发 `fs/observed`。工具总数 13 → 15。
+
+**验证**：新增 `tests/file-transfer.test.mjs` **35 条**（含 WSL 真跑 GNU 脚本往返）；`cancel` / `windows-remote` 的计数与接线断言同步更新；全量 **55 文件 / 3017 断言 / 0 失败**（本机，better-sidebar 0.35.1 对拍）；CI `51220225917` success；`node --check lib/index.js`、`git diff --check` 通过。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | merge `79aac40` + release `8d3ef54` |
+| npm tarball | shasum `9e32286f427e67cebf84fe4d98adcd685d968dbe`，8 文件，375.1 kB，解开 1.1 MB |
+| `lib/index.js` SHA256 | `1bc21bde3d49e2778b0592533763784adf2f73fae010d2e5b63c1494169215cc`（仓库 = 发布包 = git blob，逐字节一致） |
+| `lib/client.js` SHA256 | `2a65a18f2929f65c4708816c48a56c91d059579ed7eca8a5b68da52160c582ba` |
+| tag / Release | `v2.4.58`（annotated，tag 对象 `03b829e7…`，指向 `8d3ef54`），Release 已建并设为 Latest |
+| PR 回帖 | 复核回复 `issuecomment-7974819878`；合并后 PR #49 状态 MERGED |
+| 发布耗时 | `npm publish` 后约 1.5 分钟版本级 URL 返回 200、`dist-tags.latest = 2.4.58`（staged publish 正常） |
+
+**这次踩的坑 / 新发现**：
+
+1. **正式版发布不要带 `--latest=false`**：本次照 §3 `# 0c` 的写法给新版本加了 `--latest=false`，核对 `releases/latest` 时发现 Latest 仍停在 v2.4.57 —— `gh release create --latest=false` 是「显式不设为 Latest」，只该用于**历史版本补档**；正式版发布应省略该参数（默认按日期与版本自动选 Latest）或建完后 `gh release edit <tag> --latest`，再独立核对 `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name`。
+2. **上游漂移已到来（发布时顺手发现）**：`dsh-better-sidebar@latest` 已是 **0.36.0**，新增 **3 个端点未接管**：`fs.realpath`、`git.repositories`、`git.publish` —— 用 0.36.0 跑全量会红 4 条（`sidebar-0250-endpoints` C8/C9、`sidebar-0282-history` D5/D6）。2.4.58 按 0.35.1 对拍验证（3017 / 0 失败）；0.36.0 的接管是下一项待办（上游实现已看过：`fs.realpath` = `resolveTarget` + `realpath` 失败回落 requested；`git.publish` = `git push --set-upstream <origin 或首个 remote> HEAD`；`git.repositories` = 多仓库根发现 + 每个根一份 `repositorySummary`）。
+3. **测试总数比预期少 6 条先查对拍依赖**：本机 `~/.dsh/profiles` 被清空后，`ci-deps` 里的 `dsh-better-sidebar` 没了 → 两个对拍文件的 D/C 段静默 SKIP，总数 3017 → 3011（仍是 0 失败，runner 不把 `SKIP` 字样计入局部跳过）。按 `.github/workflows/tests.yml` 配方重装 `~/.dsh/profiles/ci-deps`（`dsh-better-sidebar@<目标版> yaml@2.9.1 @deepseek-ai/schemastery@3.18.4`）即可恢复；验证基线时按目标上游版本显式钉版，别让 `@latest` 在发布窗口里偷偷换版本。
+
+**未做**：本机无运行中的 DSH 宿主（`~/.dsh` 仅剩凭据文件），未做真机界面 / 模型工具实测；desktop profile 装包验证不适用。
+
 ### 2.4.51 发布实据（2026-12-07，issue #43：已保存连接可原地编辑）
 
 > §0 表格里那一行停在 2.4.44（原文保留）；2.4.45–2.4.50 的实据见 CHANGELOG 与各自的发布会话，本条是最新一条。
