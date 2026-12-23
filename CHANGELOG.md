@@ -2,6 +2,35 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.59] — 2026-12-23
+
+### 修复：better-sidebar 0.36.0 新增的三个端点没有接管（上游漂移对拍）
+
+`dsh-better-sidebar` 0.36.0 新增三个端点，本插件此前只接管到 0.34.0 那批 —— 未注册的 exact 路由会回落到上游宿主实现，远程工作区就会在**本地镜像**上做事（镜像里通常没有 `.git`，也不是远端的最新状态）：
+
+| 端点 | 客户端用途 | 不接管时的后果 |
+|---|---|---|
+| `fs.realpath` | open-with / reveal 前做宿主侧路径规范化（symlink/junction） | 回落到上游宿主自己对镜像路径做 realpath（与接管后等价，但相对路径不走本插件的会话 cwd 归一，且会脱离其它 fs.* 的归属规则） |
+| `git.repositories` | Git 面板的 Repositories 树（多仓库清单 + 分支/跟踪/远端/父子关系） | 在本地镜像上发现仓库 → 远程工作区树是空的（或列到镜像里过期的仓库） |
+| `git.publish` | 未设 upstream 的分支点「发布分支」 | 在本地镜像上 `git push --set-upstream`，动的是一个与远端无关的仓库 |
+
+| 项 | 行为 |
+|---|---|
+| `fs.realpath` | 两个分支同一口径：先按会话 cwd / 镜像根归一（`localPathOf`，绝不回退 `process.cwd()`），再对本机镜像路径做 `realpath`；失败回落成解析后的请求路径（上游契约）。返回值交给**本机桌面宿主**做 open-with / reveal，所以规范化在本机镜像上做、**不发 SSH**（与未接管时上游宿主行为一致）。缺 `path` → `400 bad-request`，`~` 保持既有明确报错 |
+| `git.repositories` | 远端：仓库发现复用 issue #40 的多仓库扫描（BFS ≤4 层、每层 ≤200、跳过 `.` 开头与 `node_modules`，60 s 缓存），另加一次 `rev-parse --show-toplevel`（工作区是仓库子目录时补上直接仓库根，对齐上游 `directRepoRoot`）；随后**一条**摘要脚本一次往返返回所有根的位置/状态/远端/tag。每根一份摘要，字段与上游同形：`root` / `name` / `kind`（`repository` / `worktree` / `submodule`）/ `parentRoot?` / `head?`（分支 / tag / 游离 commit 前 8 位；初始分支 hash 为空串）/ `upstream?` / `ahead?` / `behind?` / `hasRemotes`；单根探测失败只跳过该根。`root` 与 `parentRoot` 一律映射回**本地镜像路径**（客户端会当 `repoRoot` 传回，再由 `selectedRemoteDirOf` 映射远端）；发现始终以**会话工作区根**为准（客户端带的已选中 `repoRoot` 不缩小发现范围，与上游 `gitCwdOf(payload)` 同口径）。本地：JS 复刻同一套 BFS + 每根摘要（真 git），工作区子目录同样纳入 toplevel |
+| `git.publish` | 语义照上游 `publish()`：`git remote` 取名字，`origin` 优先、否则第一个；没有远端抛 `git-error`「no remote configured」（500）；`git push --set-upstream <remote> HEAD`（refspec 固定 `HEAD`，不收调用方给的 branch）。`repoRoot`（选中子仓库时）映射到远端后在**该仓库**上执行；push 不改工作树 → 不做缓存失效（与 `git.push` 同） |
+| 不改动既有链路 | 文本读写、镜像同步、认证逻辑不变；无新依赖；`GIT_METHODS` 从 22 → 24 项，fs exact 路由从 10 → 11 条 |
+
+**验证**：
+
+- 新增 `tests/fs-realpath.test.mjs`（**27 条**）：辅助函数真文件系统（存在/不存在/目录/`..` 归一）、真实处理器（本地/远程会话相对路径按会话 cwd、镜像里没有的路径回落成解析后的请求路径、缺 path 400、`~` 拒绝、零 SSH）、接线与 2 项变异负向控制；
+- 新增 `tests/git-publish.test.mjs`（**36 条**）：注册、语义（只有 origin / origin 非首 / 无 origin 取首个 / 无远端报 `no remote configured` / push 被拒透传 / 不动缓存）、真实处理器（假 SSH：跑在远端仓库、带 `repoRoot` 时跑在选中的子仓库、无远端 500）、8 项变异负向控制（删注册 / origin 优先 / 无远端守卫 / 丢 HEAD refspec）；
+- 新增 `tests/git-repositories.test.mjs`（**84 条**）：纯函数（POSIX 路径归一、状态摘要分支/初始/游离 tag/游离 commit、脚本分段解析、脚本形状与转义）、远端（假 SSH：单仓库/多仓库/submodule parentRoot/worktree/去重/单根失败跳过/全失败/SSH 失败/空工作区/扫描缓存）、本地（真实临时 git 仓库：多仓库 BFS 顺序、嵌套仓库、`.hidden` 与 `node_modules` 跳过、游离 tag、子目录 toplevel）、接线与分发语义（带 `repoRoot` 仍用工作区根发现）、4 项变异负向控制；
+- 既有上游对拍断言转绿：`sidebar-0250-endpoints` C8/C9、`sidebar-0282-history` D5/D6（对拍 `dsh-better-sidebar@0.36.0`，fs 11 个 / git 27 个，模型类 3 个不接管）；
+- 全量 **58 文件 / 3164 断言 / 0 失败**（本机，含 WSL；better-sidebar 0.36.0 对拍，无 SKIP）—— 基线 55 文件 / 3017 → +3 文件 / +147 条（27 + 36 + 84）。
+
+**已知边界**：本版未在运行中的 DSH 宿主做实机验证；`git.repositories` 的远端探测沿用 `git.*` 其他端点的既有前提（POSIX shell + git，Windows 远端本就不支持 Git 面板）；`fs.realpath` 对不存在的镜像路径按上游契约回落为解析后的请求路径。
+
 ## [2.4.58] — 2026-12-23
 
 ### 新增：单文件上传 / 下载模型工具（`remote_ssh_upload` / `remote_ssh_download`，PR #49）
