@@ -2,6 +2,31 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.60] — 2026-12-23
+
+### 修复：DSH 0.3.0-rc.4 上会话面板「环境」行槽位冲突（客户端加载时抛 `already has an entry with id "project" at priority 0`）
+
+在隔离沙箱里用官方 CLI `@deepseek-ai/dsh@0.3.0-rc.4` + `dsh-better-sidebar@0.36.0` + 本插件起真实宿主时，前端加载阶段抛出一条未捕获异常：
+
+```
+Error: list slot "conversation.session.panel.environment.row" already has an entry with id "project"
+at priority 0 (registered by …) — register at a different priority to shadow it (lowest renders)
+```
+
+**根因**：2.4.56 接管内置 `project` 行时直接复用了 `id: "project"` + 默认 `priority: 0`（注释里写的「reusing a shipped id replaces that cell」只对**优先级不同**的覆盖成立）。0.3.0-rc.4 的 `SlotCore.register` 对 list 槽位要求同一 `id` 必须挂在**不同 priority** 上，同优先级直接抛错；`entriesOfSlot` 再按 priority 升序对同 id 只保留第一个（越低越先渲染）。内置 `ProjectRow` 注册时不带 priority（默认 0），于是本插件的注册在真实宿主上被拒。
+
+| 项 | 行为 |
+|---|---|
+| 客户端注册 | `conversation.session.panel.environment.row` 的 `project` 行改为 `priority: -100`（与 `directoryFlow` 的遮蔽同款）：低于内置行的 0，先渲染、同 id 只留第一个 → 遮蔽生效；组件卸载/插件停用时登记撤销，内置行自动露出 |
+| 其余不变 | `EnvRemoteRow` 的远程/本地两种渲染、`envForSession` 宿主端点、双语键均不动 |
+| 为什么以前没测出 | 2.4.56 的界面实测是「新增行」的第一版；改成接管版后只跑了源码级测试（当时按旧文档假设同 id 同优先级可替换），没有在真实 0.3 宿主上复跑 |
+
+**验证**：
+
+- `tests/env-remote-row.test.mjs` 从 38 → **41 条**：B 段改为断言 `id: "project"` + `priority: -100`，新增「priority 必须是负数（内置默认 0，同 0 会被 SlotCore 拒绝）」断言；D 段新增变异控制（删掉 priority 行 → 回归为内置行同款默认 0，负向断言必须失配）；
+- 全量 **58 文件 / 3167 断言 / 0 失败**（本机含 WSL，better-sidebar 0.36.0 对拍，无 SKIP）；
+- **沙箱真机复验**：官方 CLI 0.3.0-rc.4 + 独立 `DSH_HOME` + 一次性 profile（`dsh-web-app` + better-sidebar 0.36.0 + 本插件 2.4.60）；修复前无头浏览器加载报上述未捕获异常，修复后同一页面（带启动 token 换 Cookie）**0 个未捕获异常 / 0 条 console error**、标题 `DeepSeek Harness`、无 `Failed to load plugins` / `did not activate`；`git.repositories` / `git.publish` / `fs.realpath` 在本地与真实 SSH 工作区两端均实测通过（详见 MAINTENANCE §2.4.60）。
+
 ## [2.4.59] — 2026-12-23
 
 ### 修复：better-sidebar 0.36.0 新增的三个端点没有接管（上游漂移对拍）

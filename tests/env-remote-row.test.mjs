@@ -88,8 +88,11 @@ function grab(text, marker) {
 {
   console.log('B. 客户端：接管内置 project 行，远程 / 本地两种渲染')
   check(/slots\.inject\("conversation\.session\.panel\.environment\.row"/.test(client), '注入 0.3 的 environment.row 槽位')
-  check(/name: "conversation\.session\.panel\.environment\.row",\s*\n\s*id: "project",\s*\n\s*order: 0/.test(client),
-    '用 **id=project** 接管内置行（槽位目录：reusing a shipped id replaces that cell）')
+  check(/name: "conversation\.session\.panel\.environment\.row",\s*\n\s*id: "project",\s*\n\s*priority: -100,\s*\n\s*order: 0/.test(client),
+    '用 **id=project + 更低 priority（-100）** 遮蔽内置行（0.3.0-rc.4 SlotCore：同 id 必须不同 priority 才能共存，越低越先渲染）')
+  const envRowReg = /name: "conversation\.session\.panel\.environment\.row",[\s\S]*?id: "project",[\s\S]*?priority: (-?\d+)/.exec(client)
+  check(!!envRowReg && Number(envRowReg[1]) < 0,
+    '真实宿主复现的坑：内置 project 行 priority 默认 0，本插件必须用**负** priority（同 0 会抛 already has an entry with id "project" at priority 0）')
   const slotBlock = client.slice(client.indexOf('slots.inject("conversation.session.panel.environment.row"'), client.indexOf('slots.inject("conversation.session.panel.environment.row"') + 400)
   check(!/id: "remote-ssh"/.test(slotBlock), '该槽位不再用自建 id（否则会变成两行，本地路径仍在）')
 
@@ -133,8 +136,14 @@ function grab(text, marker) {
   try { grab(noEndpoint, 'envForSession: async (args) => {') } catch (e) { threw = true }
   check(threw, '删掉端点 → A 段失配')
 
-  const backToOwnId = client.replace('                  id: "project",\n                  order: 0', '                  id: "remote-ssh",\n                  order: 10')
-  check(backToOwnId !== client && !/id: "project",\s*\n\s*order: 0/.test(backToOwnId), '改回自建 id（不再接管）→ B 段失配')
+  const backToOwnId = client.replace('                  id: "project",\n                  priority: -100,\n                  order: 0', '                  id: "remote-ssh",\n                  order: 10')
+  check(backToOwnId !== client && !/id: "project",\s*\n\s*priority: -100,\s*\n\s*order: 0/.test(backToOwnId), '改回自建 id（不再接管）→ B 段失配')
+
+  // 变异：删掉 priority（退回内置行同款默认 0）→ 真机上正是这个形态抛出 slot 冲突
+  const dropPriority = client.replace('                  id: "project",\n                  priority: -100,\n                  order: 0', '                  id: "project",\n                  order: 0')
+  check(dropPriority !== client, '变异点存在（priority 行可删）')
+  const droppedPrio = /name: "conversation\.session\.panel\.environment\.row",[\s\S]*?id: "project",[\s\S]*?priority: (-?\d+)/.exec(dropPriority)
+  check(!droppedPrio, '去掉 priority 后不再有负 priority 声明 → 负向断言失配（同 0 会被宿主 SlotCore 拒绝）')
 
   const dropLocal = client.replace('if (!info.cwd) return null;', 'return null;')
   check(dropLocal !== client && !/if \(!info\.cwd\) return null;/.test(dropLocal), '本地会话不再画行 → B 段失配')
