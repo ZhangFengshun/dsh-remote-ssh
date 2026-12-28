@@ -36,7 +36,7 @@ const UNCOVERED_LINES = ['0.3.1-rc.1', '1.0.0']
  * 显式列进每个 peer 后，两种判定都通过；只写到 `^0.2.0-rc.1` 时，则只有宿主加 `includePrerelease: true`
  * 才通过（dsh-app-boot 目前确实加了，但那是宿主实现细节，不该由它兜底）。
  */
-const TARGET = process.env.DSH_RUNTIME_VERSION || '0.2.1-rc.1'
+const TARGET = process.env.DSH_RUNTIME_VERSION || '0.4.0-rc.1'
 /** 运行时实际带的 cordis 版本（cordis 是普通库，版本号不属于 DSH 线）。 */
 const CORDIS_VERSION = process.env.DSH_CORDIS_VERSION || '4.0.5'
 
