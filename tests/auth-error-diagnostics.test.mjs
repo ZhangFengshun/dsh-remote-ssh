@@ -155,7 +155,7 @@ check(maintenance.includes('#19') || maintenance.includes('登录横幅'), 'C16 
 // 版本断言不再写死字面量（每发一版都要手改测试是测试自身的维护成本）：改为「package.json == CHANGELOG 顶部」
 const topVersion = (changelog.match(/^## \[(\d+\.\d+\.\d+)\]/m) || [])[1] || ''
 check(pkg.version === topVersion && /^2\.4\./.test(topVersion), 'C17 package.json 版本号 = CHANGELOG 顶部版本（' + pkg.version + ' / ' + topVersion + '）')
-check(readme.includes('dsh-remote-ssh@' + pkg.version), 'C18 README 安装命令指向当前版本 ' + pkg.version)
+check(/^dsh plugin --profile <name> add @zhangfengshun\/dsh-remote-ssh\s*$/m.test(readme), 'C18 README 安装命令使用 npm 默认版本，不钉旧版')
 
 console.log('\n结果: ' + pass + ' 通过, ' + fail + ' 失败')
 if (fail > 0) process.exit(1)

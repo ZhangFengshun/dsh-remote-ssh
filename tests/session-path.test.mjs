@@ -403,7 +403,7 @@ console.log('\nC. 接线与文档')
   check(/## \[2\.4\.27\]/.test(changelog), 'C17 CHANGELOG 有 2.4.27 段落')
   check(changelog.includes('issue [#25]'), 'C18 CHANGELOG 引用了 issue #25')
   check(changelog.includes('process.cwd()'), 'C19 CHANGELOG 说明了根因（process.cwd()）')
-  check(readme.includes('dsh-remote-ssh@' + pkg.version), 'C20 README 的安装命令指向当前版本（' + pkg.version + '）')
+  check(/^dsh plugin --profile <name> add @zhangfengshun\/dsh-remote-ssh\s*$/m.test(readme), 'C20 README 的安装命令不钉旧版')
 }
 
 console.log(`\n结果: ${pass} 通过, ${fail} 失败`)

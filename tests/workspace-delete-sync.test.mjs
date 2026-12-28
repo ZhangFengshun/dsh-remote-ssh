@@ -12,7 +12,7 @@
 //   B. 建区时同一「连接 + 远程路径」只允许一条记录（接管旧条目，不新建）
 //   C. 删除时若还有别的条目共用同一镜像/原生 id → 不动原生工作区（避免误删会话行）
 import { readFileSync } from 'node:fs'
-import { join as joinPath } from 'node:path'
+import { join as joinPath, win32 } from 'node:path'
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const src = readFileSync(joinPath(root, 'lib/index.js'), 'utf8')
@@ -34,12 +34,15 @@ function grab(name) {
 function loadLifecycle() {
   const code = [
     grab('function sharingEntryOf'),
+    grab('async function findUniqueNativeWorkspace'),
+    grab('async function removeUnusedWorkspaceMirror'),
     grab('async function cleanupWorkspace'),
     grab('async function pruneWorkspaceEntriesForNativeId'),
     grab('function installNativeDeleteSync'),
     'return { sharingEntryOf, cleanupWorkspace, pruneWorkspaceEntriesForNativeId, installNativeDeleteSync };',
   ].join('\n')
-  return new Function('settingsFace', 'workspaceRegistry', 'rm', 'ctx', code)
+  const build = new Function('settingsFace', 'workspaceRegistry', 'rm', 'ctx', 'realpath', 'relative', 'isAbsolute', 'sep', code)
+  return (settings, registry, rm, ctx) => build(settings, registry, rm, ctx, async (path) => path, win32.relative, win32.isAbsolute, win32.sep)
 }
 
 /** 载入 createRemoteWorkspace 的箭头函数本体（对象字面量里的那个方法）。 */
@@ -180,6 +183,42 @@ console.log('D · 挂钩子：workspaceRegistry.delete 包一层，只包一次�
   check(!threw, '服务不可写时静默放弃（不影响插件其它能力）')
 }
 
+console.log('D2 · DSH 0.4 的共用镜像目录不会误删工作区和本地文件')
+{
+  const mirrorPath = 'C:\\m\\w1'
+  const own = { id: 'own', defaultEnvironmentId: 'own-env' }
+  const other = { id: 'other', defaultEnvironmentId: 'other-env' }
+  const deleted = []
+  const removed = []
+  let sharedFolder = mirrorPath
+  const registry = {
+    get: (id) => id === own.id ? own : undefined,
+    findByMainDirectory: async () => [other, own],
+    list: () => [other],
+    environments: { require: () => ({ resources: [{ kind: 'dir', path: 'C:\\other-project' }, { kind: 'dir', path: sharedFolder }] }) },
+    delete: async (id) => { deleted.push(id); return true },
+  }
+  const settings = fakeSettings([])
+  const lifecycle = loadLifecycle()(settings.face, registry, async (path) => { removed.push(path) }, quietCtx)
+  await lifecycle.cleanupWorkspace({ id: 'ambiguous', mirrorPath })
+  await lifecycle.cleanupWorkspace({ id: 'stale', mirrorPath, shellWorkspaceId: 'stale' })
+  check(deleted.length === 0 && removed.length === 0, '路径有多个候选或 id 已失效 → 不删注册或仍被引用的目录')
+
+  sharedFolder = mirrorPath + '\\sub'
+  await lifecycle.cleanupWorkspace({ id: 'known', mirrorPath, shellWorkspaceId: own.id })
+  check(deleted.length === 1 && deleted[0] === own.id, '只删除记录所属的原生工作区')
+  check(removed.length === 0, '其余环境使用镜像中的子目录 → 保留镜像')
+
+  sharedFolder = mirrorPath + '-unrelated'
+  await lifecycle.cleanupWorkspace({ id: 'known', mirrorPath, shellWorkspaceId: own.id })
+  check(removed.length === 1 && removed[0] === mirrorPath, '只有相似前缀而没有真实引用 → 正常清理镜像')
+
+  const shellSettings = fakeSettings([{ id: 'legacy', mirrorPath }, { id: 'known', mirrorPath, shellWorkspaceId: own.id }])
+  const shellLifecycle = loadLifecycle()(shellSettings.face, registry, async (path) => { removed.push(path) }, quietCtx)
+  check(await shellLifecycle.pruneWorkspaceEntriesForNativeId(own.id) === 1, '原生删除只按明确 id 清除远程记录')
+  check(shellSettings.state.workspaces[0]?.id === 'legacy' && removed.length === 1, '保留未绑定记录以及仍被其引用的镜像')
+}
+
 console.log('E · 建区去重：同一「连接 + 远程路径」接管旧条目，不再新增（issue #32 第 2 条）')
 {
   const settings = fakeSettings([
@@ -222,6 +261,11 @@ console.log('E · 建区去重：同一「连接 + 远程路径」接管旧条�
   check(r2.ok === true && r2.reused === false, '不同远程路径 → reused:false')
   check(settings.state.workspaces.length === 2, '不同路径正常新增一条')
   check(r2.workspace.id !== 'w1', '新条目用新 id')
+
+  registry.findByMainDirectory = async () => [{ id: 'one' }, { id: 'two' }]
+  const writesBefore = writeCalls.length
+  const ambiguous = await create({ profileId: 'p1', remotePath: '~/proj' })
+  check(ambiguous.ok === false && writeCalls.length === writesBefore, '多个原生工作区共用旧镜像 → 复用前明确拒绝且不写元数据')
 }
 
 console.log('F · 源码接线')
