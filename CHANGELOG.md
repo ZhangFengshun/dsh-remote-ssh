@@ -2,6 +2,26 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.62] — 2026-12-28
+
+### 修复：删除工作区时不再误删仍被其它工作区引用的本地镜像（issue #51，PR #50）
+
+**问题**（`yxsj245` 报告并在 PR #50 附修复）：DSH 0.4 允许多个工作区共用/嵌套同一批目录（例如原生工作区 A 主目录是 `mirror`、工作区 B 主目录是 `mirror/sub`）。删除 A 时，本插件的删除联动（`pruneWorkspaceEntriesForNativeId` → `rm mirrorPath`）会把整个 `mirror` 递归删掉 —— B 仍在工作区注册表里，主目录却随镜像一起消失。
+
+**修法**（合并 PR #50 的 `d0e0eb3`，冲突裁决见 merge commit `4e62857`）：
+
+| 场景 | 行为 |
+|---|---|
+| 查找归属 | 有 `findByMainDirectory`（0.4）时按它找，且**仅唯一匹配**才当作归属；多匹配不猜。老宿主（0.1–0.3 线）行为不变（仍走 `resolveByPath` 兜底） |
+| 删镜像前 | 0.4 上遍历 `workspaceRegistry` 全部工作区的环境资源，凡有 dir 资源落在镜像根**之内（含根本身）**就保留镜像；无法确认（realpath 失败、registry API 异常）也保留并告警 —— 宁可残留，不可误删 |
+| 删除联动 | 只按落盘 id 清条目（0.4 不再按路径反查已删记录）；清镜像前先过 `sharingEntryOf` 共用守卫；`registry.delete` 返回 `false`（删除失败）时不再联动清理 |
+| 建区守卫 | 复用旧条目且镜像目录对应**多个**原生工作区时拒绝创建并提示调整目录 |
+| 老宿主兼容 | 以上全部按**特性探测**（`typeof workspaceRegistry.findByMainDirectory === "function"` / `workspaceRegistry?.environments`）分支，0.1–0.3 线宿主的清理行为与 2.4.61 一致（合并时把 PR 里一处「registry 异常 → 直接 return」改回「吞掉继续」，避免老宿主丢失镜像清理） |
+
+**测试**：`workspace-delete-sync` +40（D2 段：共用路径不删注册/不删仍被引用的目录、嵌套子目录引用保留、相似前缀非引用正常清理、legacy 记录保留）、`workspace-shell-id` +3（C2：已有 id 不按路径改写、多匹配不猜、唯一匹配回填）；`fs-realpath` 修复脆弱断言（`join` 会预折叠 `..`，旧写法实际依赖 TEMP 短路径展开才碰巧通过 —— 改为显式拼出含 `..` 的字面路径）；`module-load` 改拷 `.mjs` 再动态 import（不依赖 Node 模块语法探测）。全量 **58 文件 / 3191 断言 / 0 失败**。
+
+**验证**：main 复现（最小单测：删 A → `mirror` 整目录被 rm、B 仍在注册表）→ 合并后同场景绿；沙箱真机 0.4.0-rc.1（免豁免安装）与 0.3.0-rc.5（latest）各一套：启动、三端点 200、无头 Chrome 0 异常。CI 见 MAINTENANCE.md「2.4.62 发布实据」。
+
 ## [2.4.61] — 2026-12-28
 
 ### 兼容：DSH 0.4.0-rc.1 安装门（三条 client peer 范围扩到 0.4.0-rc.1 线）
