@@ -52,7 +52,8 @@ const D = String.fromCharCode(36)
   const make = () => {
     const rec = { writes: [], spawned: 0, terminated: 0 }
     const handle = {
-      stdin: { write(chunk) { rec.writes.push(String(chunk)); return true } },
+      // 2.4.63 起建连会给 stdin 挂 error 监听（issue #52）——假 stdin 也要有 on()
+      stdin: { write(chunk) { rec.writes.push(String(chunk)); return true }, on() {} },
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
       done: new Promise(() => {}),

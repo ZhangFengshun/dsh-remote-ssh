@@ -2,6 +2,20 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.63] — 2026-12-28
+
+### 修复：池化 SSH 会话写 stdin 的异步 EPIPE 不再带崩整个 DSH 宿主（issue #52）
+
+**问题**（`AsterNighT` 报告，真机三次崩溃 + 堆栈定位）：`CommandSession` 只监听了 stdout 的 `end/error`，没监听 stdin 的 `error`。一条命令完成后 `_check() → _next()` 为下一条命令写 stdin；若此时 ssh 子进程已死（断网、远端重启、ssh 被杀），`Writable.write()` **不抛同步异常**——错误在下一个 tick 以 `'error'`（EPIPE）事件送达，没人接就是 `fatal uncaught exception`，**整个 DSH 宿主退出**。外层 `try/catch` 接不住异步事件。
+
+**修法**（与报告者建议一致，两道防线）：
+1. **建连时给 stdin 注册 error 监听**（`_doConnect`）：与 stdout 同口径——诊断进 `errBuf`，走既有 `onEnd()` 拒绝当前与排队命令；
+2. **`_next()` 写前守卫**：`stdin` 存在、未 `destroyed`、未 `writableEnded` 才写；已关闭时本条与队列全部按「ssh 会话已关闭」拒绝、清理 handle，交给既有重连逻辑（`exec → connect → _doConnect`）。
+
+**测试**：新增 `tests/stdin-error.test.mjs` **16 条**（真实 `Writable` 作 stdin）：A 正常往返不回归；B 命令完成后管道死亡 → 当前与队列按断连拒绝、**0 uncaughtException**；C alive 仍为 true 但 stdin 已 destroyed → 干净失败并自动重连（第二次 spawn）；D **变异负向控制**——从源码删掉 stdin 监听后 B 场景必须稳定产生 uncaughtException（证明测试踩在修复点上）；E 源码接线断言。`remote-hup` 假 stdin 挂具补 `on()`（2.4.63 起建连会挂监听）。全量 **58 文件 / 3207 断言 / 0 失败**。
+
+**验证**：沙箱真机 0.3.0-rc.5（latest，即报告环境同线）：三端点 200、无头 Chrome 全新 profile 前端引导 0 异常。详见 MAINTENANCE.md「2.4.63 发布实据」。
+
 ## [2.4.62] — 2026-12-28
 
 ### 修复：删除工作区时不再误删仍被其它工作区引用的本地镜像（issue #51，PR #50）
