@@ -2,6 +2,27 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.61] — 2026-12-28
+
+### 兼容：DSH 0.4.0-rc.1 安装门（三条 client peer 范围扩到 0.4.0-rc.1 线）
+
+DSH 的 `next` 线已开到 `0.4.0-rc.1`（`dist-tags.next`，2026-12-27 前后发布）。该运行时按插件的 DSH peer 声明做兼容门，而 2.4.60 的三条 peer（`@deepseek-ai/dsh-client-locale` / `dsh-client-ui-primitives` / `dsh-tools`）只列到 `^0.3.0-rc.1`，判定为不兼容并**整条拒绝安装**：
+
+```
+dsh: installation rejected: Plugin @zhangfengshun/dsh-remote-ssh@2.4.60 is incompatible with dsh 0.4.0-rc.1:
+requirements {"@deepseek-ai/dsh-client-locale":"… || ^0.3.0-rc.1", …}
+```
+
+**修法**（与 PR #50 报告一致）：三条 peer 各追加 `|| ^0.4.0-rc.1`（严格 npm semver 下预发布比较器必须"元组相同且自带预发布"，所以每条已验证版本线都要显式列出——同线后续 `0.4.0-rc.2` 会被 `^0.4.0-rc.1` 覆盖，但 `0.4.1-rc.1` / `0.4.0-alpha.3` 不会，也不该覆盖）。`@deepseek-ai/cordis` 保持 `^4.0.1`（0.4.0-rc.1 实带 cordis ~4.2.1，caret 正式版语义天然覆盖）。
+
+**测试**（`tests/manifest-compat.test.mjs`）：
+- `0.3.0-rc.1` 线从「仅核对 API 面」挪入 `VERIFIED_LINES`（2026-12 起已在 0.3.0-rc.4/rc.5 宿主真机实测通过，同一比较器元组）；
+- 新增 `0.4.0-rc.1` 实测线；`UNCOVERED_LINES` 增加 `0.4.1-rc.1` / `0.4.0-alpha.3`（不越界声明）；
+- 比较器自检新增 5 条（覆盖 `0.4.0-rc.1` / 同线 `rc.2` / 拒 `alpha.3` / 拒 `0.4.1-rc.1` / 拒 `0.5.0`）；
+- `TARGET` 默认更新为当前 `dist-tags.latest`（`0.3.0-rc.5`），`CORDIS_VERSION` 默认更新为 0.4 线实带的 `4.2.1`（两者都可用环境变量 `DSH_RUNTIME_VERSION` / `DSH_CORDIS_VERSION` 覆盖）。
+
+**验证**：全量基线转绿后（新增 14 条断言），在隔离沙箱用官方 CLI `@deepseek-ai/dsh@0.4.0-rc.1` **免豁免**安装 2.4.61（兼容门直接放行）、宿主启动、`/remote-ssh/api/listProfiles` + `/sidebar/api/fs.realpath` + `/sidebar/api/git.repositories` 三端点 200、无头 Chrome 全新 profile 前端引导 0 异常；`0.3.0-rc.5`（latest）回归同样通过。详见 MAINTENANCE.md「2.4.61 发布实据」。
+
 ## [2.4.60] — 2026-12-23
 
 ### 修复：DSH 0.3.0-rc.4 上会话面板「环境」行槽位冲突（客户端加载时抛 `already has an entry with id "project" at priority 0`）
