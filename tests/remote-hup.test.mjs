@@ -52,7 +52,7 @@ const D = String.fromCharCode(36)
   const make = () => {
     const rec = { writes: [], spawned: 0, terminated: 0 }
     const handle = {
-      stdin: { write(chunk) { rec.writes.push(String(chunk)); return true } },
+      stdin: { write(chunk) { rec.writes.push(String(chunk)); return true }, on() {} },
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
       done: new Promise(() => {}),
