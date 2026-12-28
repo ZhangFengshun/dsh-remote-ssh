@@ -23,7 +23,7 @@
 | npm tarball | shasum `20ba652474fe3928ea7ece2d32595375135c2a87`（回下载 sha1 == 发布 shasum）；版本级 URL 200；`dist-tags.latest = 2.4.62`（曾滞后数分钟显示 2.4.61，版本端点先行 200 —— 与 2.4.51 实据记录的 packument 缓存滞后一致）；解包 `lib/index.js` 与仓库逐字节一致（`21d4a580…`，client 同 2.4.61） |
 | tag / Release | `v2.4.62`（annotated，指向 `30f6840`），Release 已建，`releases/latest` = `v2.4.62` |
 | 回帖 | issue #51 `issuecomment-8139027750` 后关闭（completed）；PR #50 两条说明（`…8139030974` / `…8139041968`） |
-| CI | `tests` run（head 30f6840）结论见下轮实据补记 |
+| CI | `tests` run 52223713895（head 30f6840）**success** |
 
 **这次的经验**：
 1. **贡献者的修复分支要整支跑全量再合并**：其分支在本机两文件 CRASH 是 worktree 缺 `node_modules`（junction 后全绿 3183）——「CRASH」先怀疑测量装置，再怀疑代码。
