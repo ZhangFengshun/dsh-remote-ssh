@@ -2,6 +2,10 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [未发布]
+
+- 在三项 DSH peer 范围中加入 `^0.4.0-rc.1`，修复宿主升级到 DSH `0.4.0-rc.1` 后插件被拒绝加载的问题；保留旧版范围，不需要版本豁免。
+
 ## [2.4.60] — 2026-12-23
 
 ### 修复：DSH 0.3.0-rc.4 上会话面板「环境」行槽位冲突（客户端加载时抛 `already has an entry with id "project" at priority 0`）

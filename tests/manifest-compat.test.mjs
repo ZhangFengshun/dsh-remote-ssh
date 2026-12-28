@@ -27,7 +27,7 @@ const VERIFIED_LINES = ['0.1.0-rc.6', '0.1.5-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', 
  */
 const API_CHECKED_LINES = ['0.3.0-rc.1']
 /** 不覆盖的线（越界声明会让宿主在不兼容时照样装上，风险更高）。 */
-const UNCOVERED_LINES = ['0.3.1-rc.1', '1.0.0']
+const UNCOVERED_LINES = ['0.3.1-rc.1', '0.4.0-alpha.3', '0.5.0-rc.1', '1.0.0']
 /**
  * 当前官方最新线（harness 实际跑的目标）。
  *
@@ -38,7 +38,7 @@ const UNCOVERED_LINES = ['0.3.1-rc.1', '1.0.0']
  */
 const TARGET = process.env.DSH_RUNTIME_VERSION || '0.4.0-rc.1'
 /** 运行时实际带的 cordis 版本（cordis 是普通库，版本号不属于 DSH 线）。 */
-const CORDIS_VERSION = process.env.DSH_CORDIS_VERSION || '4.0.5'
+const CORDIS_VERSION = process.env.DSH_CORDIS_VERSION || '4.3.0'
 
 // ---- 小型 semver（覆盖本项目用到的写法：^x.y.z、可带 -pre、`||` 列表），严格语义 ----
 function parseVersion(text) {
