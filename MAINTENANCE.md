@@ -3,6 +3,36 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.61 发布实据（2026-12-28，DSH 0.4.0-rc.1 安装门：三条 client peer 扩线）
+
+**来源**：外部 PR #50（`yxsj245`，草稿）报告「适配 DSH 0.4：恢复 Remote SSH 插件加载」，其首笔提交把 `tests/manifest-compat.test.mjs` 的 `TARGET` 默认值切到 `0.4.0-rc.1` 复现拒载 —— 与 2026-12-27 夜间巡检在沙盒里的独立发现一致（`npm dist-tags.next` 已开 0.4.0-rc.1 线；当时用 `allow-version` 豁免验证过运行期无破坏，结论"等窗口再发版"）。本轮按维护者决策正式发兼容版，未合并该 PR（草稿且仅有测试目标一行，其复现价值已在实据里记录）。
+
+**根因**：0.4.0-rc.1 的兼容门按插件 DSH peer 声明判定，2.4.60 三条 peer（`dsh-client-locale` / `dsh-client-ui-primitives` / `dsh-tools`）只列到 `^0.3.0-rc.1` → `installation rejected`（三条一起报）。`@deepseek-ai/cordis` 的 `^4.0.1` 无需动：0.4.0-rc.1 实带 cordis ~4.2.1，caret 正式版语义天然覆盖。
+
+**修法**：三条 peer 各追加 `|| ^0.4.0-rc.1`（严格 semver 下同线后续 `0.4.0-rc.2` 自动覆盖；`0.4.1-rc.1` / `0.4.0-alpha.3` 不覆盖，加入 `UNCOVERED_LINES` 不越界声明）。
+
+**测试**（`tests/manifest-compat.test.mjs`，52 → **68 条**）：`0.3.0-rc.1` 从 API_CHECKED 挪入 VERIFIED（2026-12 起在 rc.4/rc.5 真机实测过，同元组）；新增 `0.4.0-rc.1` 实测线；比较器自检 +5（覆盖 rc.1/rc.2、拒 alpha.3 / 0.4.1-rc.1 / 0.5.0）；`TARGET` 默认改 `0.3.0-rc.5`（当前 latest）、`CORDIS_VERSION` 默认改 `4.2.1`（0.4 线实带；两者保留环境变量覆盖）。全量 **58 文件 / 3181 断言 / 0 失败 / 无 SKIP**。
+
+**验证**：
+- **沙箱真机（0.4.0-rc.1，免豁免）**：官方 CLI `@deepseek-ai/dsh@0.4.0-rc.1` + `dsh-web-app@0.4.0-rc.1` + `dsh-better-sidebar@0.36.0` + 本插件 2.4.61 tgz（与仓库逐字节一致），`dsh plugin add` **无 allow-version 直接放行**（2.4.60 在同一环境下被拒 —— 同环境前后对照即本修法的决定性证据）；宿主启动，三端点 200（listProfiles / fs.realpath 含 `..` 归一 / git.repositories 发现沙盒仓库），无头 Chrome 全新 user-data-dir 引导 **0 未捕获异常 / 0 console error / 0 log error**，宿主日志仅 Node SQLite experimental warning（内核自带）。
+- **回归（0.3.0-rc.5 = latest）**：同样全绿（三端点 200 + 前端 0 异常）。
+- CI `tests`（run 52217775654，commit bb3401b）：见下表结论。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `bb3401b`（5 文件 +47/−18：package.json、tests/manifest-compat.test.mjs、CHANGELOG.md、README.md、README_EN.md） |
+| npm tarball | shasum `38bbdba0f0079d1c560f225cfb8c3f7790eae313`，8 文件，解开 1,110,190 B；版本级 URL 200、`dist-tags.latest = 2.4.61`、回下载 tgz sha1 == 发布 shasum、解包 lib 与仓库逐字节一致（index `2a3e03f2…` / client `f759099c…`，均与 2.4.59→2.4.60 相同——本版零代码改动，纯声明面） |
+| tag / Release | `v2.4.61`（annotated，指向 `bb3401b`），Release 已建，`releases/latest` = `v2.4.61` |
+| PR #50 | 未合并；回帖说明 2.4.61 已修复 + 邀请贡献者用新版验证/继续 0.4 运行期适配 |
+
+**这次的经验**：
+1. **0.4 线的开线信号要盯 `dist-tags.next`**：alpha（0.4.0-alpha.1/3）出现时不发版是对的；**rc.1 出现就该排发版窗口**——桌面端「接受风险」按钮和用户侧安装被拒都会跟着 rc.1 来（0.4.0-rc.1 于 2026-12-26 16:31 UTC 上 npm，PR #50 当晚就被挡；本方沙盒 12-27 巡检独立发现，2.4.61 于 12-28 发布，响应约 35 小时）。
+2. **兼容门类修复的验证要用"同环境前后对照"**：同一个沙箱、同一个栈，只换插件版本 2.4.60→2.4.61，`installation rejected` → 放行，比任何断言都硬。
+3. **纯声明面改动也要走全量沙盒**：本版 lib 零改动，但宿主实际加载的 peer 声明变了，冒烟（安装门 + 启动 + 端点 + 前端）一样不能省。
+4. **外部 PR 与自有修复撞车时的处置**：先在 PR 里确认其复现与本方诊断一致，修法落到 main 并回帖链接，PR 保持草稿交贡献者决定"关闭或转向运行期适配"——不抢功、不静默覆盖他人正在进行的工作。
+
+**遗留**：`upstream-drift` 周检（12-28 03:00 UTC）结果待确认；better-sidebar 0.37.0（2026-12-27 18:12 UTC 发布）的端点对拍接管在当晚例行任务里做，与本版无关（2.4.61 按 0.36.0 对拍验证）。
+
 ### 2.4.60 发布实据（2026-12-23，沙箱真机验证发现 DSH 0.3.0-rc.4 槽位冲突）
 
 **来源**：2.4.59 发布后按要求在隔离沙箱做真机验证：官方 CLI `@deepseek-ai/dsh@0.3.0-rc.4` + `dsh-web-app` + `dsh-better-sidebar@0.36.0` + 本插件，独立 `DSH_HOME` 与一次性 profile、回环临时端口、临时 SSH 主机/客户端密钥；宿主通过启动 token 换签名 Cookie，按 `x-requested-with: XMLHttpRequest` 调 `/remote-ssh/api/*` 与 `/sidebar/api/*`，另用无头 Chrome CDP 做前端引导冒烟。
