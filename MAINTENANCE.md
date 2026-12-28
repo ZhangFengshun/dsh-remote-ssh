@@ -3,6 +3,36 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.62 发布实据（2026-12-28，issue #51：删除工作区误删共用镜像；PR #50 合并落地）
+
+**来源**：`yxsj245` 在看到 2.4.61 解决安装门后自行关闭 PR #50（03:50Z），随即开 issue #51 跟踪运行期问题：DSH 0.4 允许多工作区共用/嵌套目录（A 主目录 `mirror`、B 主目录 `mirror/sub`），删除 A 时本插件的删除联动把整个 `mirror` 递归 rm，B 仍在注册表但主目录消失。其 PR 里的 `d0e0eb3` 已附修复（三种共用场景保留文件）。
+
+**本方独立复现**（合并前，红）：最小单测驱动 main 的 `pruneWorkspaceEntriesForNativeId('A-id')` → `{removedCount:1, removedDirs:["C:\\m"], remainingWs:["b"]}` —— `rm` 无引用检查，实锤。
+
+**合并与裁决**（merge `4e62857`，保留作者提交 1a2b70e / 806b1fa / d0e0eb3）：与 2.4.61 重复的 peer 扩线 / manifest / README / CHANGELOG 按 main 为准（4 处冲突全取 main）；其 `fs-realpath` 脆弱断言修复（`join` 预折叠 `..`，旧断言在长 TEMP 机器上必挂、本机靠 8.3 短路径才碰巧通过 —— 与本会话记录过的 PATH 坑同源）、`module-load` 改拷 `.mjs`（不依赖 Node 22+ 模块语法探测）、`workspace-delete-sync` D2 段（+4）与 `workspace-shell-id` C2（+3）原样保留。**向后兼容微调（用户明令）**：其 `cleanupWorkspace` 把 registry 异常从「吞掉继续」改成了「直接 return」，合并时改回「吞掉继续」—— 老宿主镜像清理行为与 2.4.61 完全一致，0.4 的引用保护不受影响（`removeUnusedWorkspaceMirror` 独立兜底）。全部 0.4 新 API（`findByMainDirectory` / `environments`）均为特性探测，无版本嗅探。其 auth C18 / session C20「README 不钉版本」的口径未采纳（维持仓库「钉版本 + 随版本更新」惯例）。
+
+**修法要点**：删镜像前遍历全部工作区环境资源，dir 资源落在镜像根内（含根本身）→ 保留；无法确认 → 保留 + warn（`removeUnusedWorkspaceMirror`）；归属查找仅唯一匹配成立；删除联动只按落盘 id、`registry.delete` 返回 `false` 不联动；建区时镜像对应多个原生工作区 → 拒绝并提示。
+
+**验证**：
+- 单元：合并后 main 复现场景转绿；全量 **58 文件 / 3191 断言 / 0 失败**（3181 → +10：D2/C2 新增、fs-realpath/module-load 计数持平）。
+- 沙箱真机：`0.4.0-rc.1`（免豁免安装 2.4.62 tgz，安装版 lib 与仓库逐字节一致）与 `0.3.0-rc.5`（latest）各一套：三端点 200、无头 Chrome 全新 profile **0 未捕获异常 / 0 console error / 0 log error**、宿主日志无插件错误。GUI 级「双工作区共用目录 → 删 A 保 B」端到端未做（需宿主 workspaceRegistry 的 HTTP 驱动，留待 0.4 转正后的真机轮），行为级证据为 D2/C2 单测 + 代码评审。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | merge `4e62857`（12 文件）+ release `30f6840`（4 文件：package.json、CHANGELOG、README×2） |
+| npm tarball | shasum `20ba652474fe3928ea7ece2d32595375135c2a87`（回下载 sha1 == 发布 shasum）；版本级 URL 200；`dist-tags.latest = 2.4.62`（曾滞后数分钟显示 2.4.61，版本端点先行 200 —— 与 2.4.51 实据记录的 packument 缓存滞后一致）；解包 `lib/index.js` 与仓库逐字节一致（`21d4a580…`，client 同 2.4.61） |
+| tag / Release | `v2.4.62`（annotated，指向 `30f6840`），Release 已建，`releases/latest` = `v2.4.62` |
+| 回帖 | issue #51 `issuecomment-8139027750` 后关闭（completed）；PR #50 两条说明（`…8139030974` / `…8139041968`） |
+| CI | `tests` run（head 30f6840）结论见下轮实据补记 |
+
+**这次的经验**：
+1. **贡献者的修复分支要整支跑全量再合并**：其分支在本机两文件 CRASH 是 worktree 缺 `node_modules`（junction 后全绿 3183）——「CRASH」先怀疑测量装置，再怀疑代码。
+2. **外部 PR 与 main 撞车时的裁决清单**：逐文件决定取谁（重复实现取 main；独立修复取 PR；口径分歧按仓库惯例），在 merge commit 信息里逐条写明 —— 这次 auth/session 两个测试 hunk 无冲突但与 main 口径相反，**无冲突 ≠ 可保留**，合并后必须全量跑一遍让断言口径互相校验（C18/C20 若不还原会在发布步必炸）。
+3. **作者自行关闭的 PR 也能"合并落地"**：`refs/pull/N/head` 可拉取、可 merge 进 main，署名与历史完整；GitHub 不再标 MERGED（作者先关），在 PR 里补一条说明即可。
+4. **push 代理抖动**：`git -c http.proxy= push` 首次 `Failure when receiving data from the peer`、重试仍连不上时，改回**带默认代理**的 `git push` 反而一次成功（与 2.4.51 记录的 tag 方向相反）——两边都试，别死磕一种。
+
+**遗留**：GUI 级共用目录端到端未做（见上）；better-sidebar 0.37.0 对拍接管仍在当晚例行任务待办。
+
 ### 2.4.61 发布实据（2026-12-28，DSH 0.4.0-rc.1 安装门：三条 client peer 扩线）
 
 **来源**：外部 PR #50（`yxsj245`，草稿）报告「适配 DSH 0.4：恢复 Remote SSH 插件加载」，其首笔提交把 `tests/manifest-compat.test.mjs` 的 `TARGET` 默认值切到 `0.4.0-rc.1` 复现拒载 —— 与 2026-12-27 夜间巡检在沙盒里的独立发现一致（`npm dist-tags.next` 已开 0.4.0-rc.1 线；当时用 `allow-version` 豁免验证过运行期无破坏，结论"等窗口再发版"）。本轮按维护者决策正式发兼容版，未合并该 PR（草稿且仅有测试目标一行，其复现价值已在实据里记录）。
