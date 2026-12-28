@@ -3,6 +3,35 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.63 发布实据（2026-12-28，issue #52：池化会话 stdin 异步 EPIPE 带崩宿主）
+
+**来源**：`AsterNighT`（DSH Desktop 0.3.0-rc.5 + 2.4.60，核对过 main 2.4.62 同路径）：12-26/12-28 三次宿主崩溃，致命异常 `fatal uncaught exception: Error: write EPIPE`，堆栈 `CommandSession._next (lib/index.js:803)` / `_check (753)`。报告自带根因（只监听 stdout 的 end/error，stdin 的异步 EPIPE 无人接）、建议修法（stdin error 监听 + 写前守卫）与本地验证；无 PR，按其方案自行实现。
+
+**根因**：`Writable.write()` 对已死管道**不抛同步异常**，错误在下一个 tick 以 `'error'`（EPIPE）事件送达；`_next()` 的 `try/catch` 接不住异步事件，未监听的 stream error → `uncaughtException` → **整个 DSH host 退出**。触发条件：命令完成后 `_check → _next` 的窗口里 ssh 已死（断网/远端重启/被杀）且 stdout 的 `end` 尚未送达（`alive` 仍为 true，旧守卫拦不住）。
+
+**修法**（两道防线，与报告者建议一致）：
+1. `_doConnect` 给 stdin 注册 error 监听：诊断进 `errBuf`（关闭信息带 `stdin: write EPIPE`）、走既有 `onEnd()` 拒绝当前与排队命令；
+2. `_next()` 写前守卫：`stdin` 存在 / 未 `destroyed` / 未 `writableEnded`，否则本条与队列按「ssh 会话已关闭」拒绝、`terminate` + 置空 handle——交给既有重连逻辑（`exec → connect → _doConnect`，下次 exec 第二次 spawn）。
+
+**测试**：新增 `tests/stdin-error.test.mjs` **16 条**（真实 `Writable` 作 stdin，`process.on('uncaughtException')` 把崩溃转成断言）：A 正常往返；B 命令完成后管道死亡 → 当前/队列拒绝 + 0 uncaught；C destroyed-but-alive → 干净失败 + 自动重连（第二次 spawn）；D **变异负向控制**（删监听后 B 必须真崩）；E 接线断言。`remote-hup` 假 stdin 补 `on()`（旧挂具是裸对象，建连挂监听直接 TypeError——**新增 stream 级防线后，grep 一遍 tests 里的 `stdin:` 假件**）。全量 **58 文件 / 3207 断言 / 0 失败**（3191 + 16）。
+
+**验证**：沙箱真机 0.3.0-rc.5（= 报告环境同线）+ 2.4.63 tgz（安装版 lib 与仓库 sha256 逐字节一致 `79dfc42b…`）：三端点 200、无头 Chrome 全新 profile 0 异常、宿主日志无插件错误。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `43d5796`（7 文件：lib/index.js、tests/stdin-error.test.mjs、tests/remote-hup.test.mjs、package.json、CHANGELOG、README×2） |
+| npm tarball | shasum `a9c8bc1a30bc049b852821cdfbb36c3c82f6b005`（回下载 sha1 == shasum）；版本级 URL 200；解包 lib 与仓库逐字节一致 |
+| tag / Release | `v2.4.63`（annotated，指向 `43d5796`），`releases/latest` = `v2.4.63` |
+| CI | `tests` run 52265121130（head 43d5796）**success** |
+| 回帖 | issue #52 `issuecomment-8145964773` 后关闭（completed，@AsterNighT 致谢） |
+
+**这次踩的坑 / 经验**：
+1. **publish 的 CDN 双路径滞后**（新形态，比 2.4.51 那次更极端）：`npm publish` 成功后版本端点 **404 长达 ~12 分钟**（此前各版 1–2 分钟内 200），然后版本端点先 200、**packument（dist-tags/versions）继续滞后数分钟**。核对口径不变：以版本端点 + 回下载 sha1 + `npm view dist-tags` 三者逐个转绿为准，不要在 404 期间重发（会 EPUBLISHCONFLICT 或真出双包）。
+2. **`git worktree remove --force` 会顺着 junction 删真身**：pr50 复核时给 worktree 造过指向主仓库 node_modules 的 junction，remove --force 后主仓库 node_modules 被清空，全量测试「找不到依赖: yaml」+ 两个文件 CRASH——先 `ls node_modules` 查测量装置再怀疑代码。以后 worktree 里需要依赖就 `npm i`（6 秒），不要 junction。
+3. **测试里制造「当前命令被拒绝」时要同步挂接 handler**：`onEnd → reject` 可能早于测试代码继续执行，先 `Promise.allSettled([p2,p3])` 再观察，别裸 `await`（本测试第一版就因此误崩）。
+
+**遗留**：better-sidebar 0.37.0 对拍接管仍在当晚例行任务待办；GUI 级「断连瞬间发命令」的端到端未做（行为级证据为 B/C/D 段 + 报告者堆栈）。
+
 ### 2.4.62 发布实据（2026-12-28，issue #51：删除工作区误删共用镜像；PR #50 合并落地）
 
 **来源**：`yxsj245` 在看到 2.4.61 解决安装门后自行关闭 PR #50（03:50Z），随即开 issue #51 跟踪运行期问题：DSH 0.4 允许多工作区共用/嵌套目录（A 主目录 `mirror`、B 主目录 `mirror/sub`），删除 A 时本插件的删除联动把整个 `mirror` 递归 rm，B 仍在注册表但主目录消失。其 PR 里的 `d0e0eb3` 已附修复（三种共用场景保留文件）。
