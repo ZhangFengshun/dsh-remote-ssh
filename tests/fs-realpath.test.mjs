@@ -10,7 +10,7 @@
 import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
 import { stat, open, readFile, writeFile, rename, rm, mkdir, opendir, lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, dirname, basename } from 'node:path'
+import { join, dirname, basename, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -39,6 +39,7 @@ const MIRROR_BASE = join(base, 'remote-workspaces')
 const WS_ROOT = join(MIRROR_BASE, 'ws-alpha')
 const WS_SUB = join(WS_ROOT, 'sub', 'deep')
 const LOCAL_DIR = join(base, 'local-real')
+const NON_CANONICAL_PATH = [LOCAL_DIR, 'sub', '..', 'plain.txt'].join(sep)
 const REMOTE_ROOT = '/mnt/disk/data/<user>/work'
 mkdirSync(WS_SUB, { recursive: true })
 mkdirSync(LOCAL_DIR, { recursive: true })
@@ -60,10 +61,9 @@ try {
   const realpathOrInput = new Function('realpath', REALPATH_HELPER + '\nreturn realpathOrInput;')(realpath)
   {
     const plain = join(LOCAL_DIR, 'plain.txt')
-    const withDots = join(LOCAL_DIR, 'sub', '..', 'plain.txt')
-    const got = await realpathOrInput(withDots)
+    const got = await realpathOrInput(NON_CANONICAL_PATH)
     check(got === canon(plain), 'A1 存在的路径 → 规范化（.. 被折叠，与真实 realpath 一致）')
-    check(got !== withDots, 'A2 返回值确实变了（不是把输入原样吐回）')
+    check(got !== NON_CANONICAL_PATH, 'A2 返回值确实变了（不是把输入原样吐回）')
     const missing = join(LOCAL_DIR, 'no-such-file.txt')
     check(await realpathOrInput(missing) === missing, 'A3 不存在的路径 → 回落成输入本身（上游契约）')
     const dirGot = await realpathOrInput(join(LOCAL_DIR, 'sub'))
@@ -154,9 +154,8 @@ try {
   }
   {
     const { handler } = sandboxReal({ workspaces: WS })
-    const withDots = join(LOCAL_DIR, 'sub', '..', 'plain.txt')
-    const r = await call(handler, { sessionId: 's1', cwd: LOCAL_DIR, path: withDots }, 'fs.realpath')
-    check(r.status === 200 && r.body.value.path === canon(join(LOCAL_DIR, 'plain.txt')) && r.body.value.path !== withDots,
+    const r = await call(handler, { sessionId: 's1', cwd: LOCAL_DIR, path: NON_CANONICAL_PATH }, 'fs.realpath')
+    check(r.status === 200 && r.body.value.path === canon(join(LOCAL_DIR, 'plain.txt')) && r.body.value.path !== NON_CANONICAL_PATH,
       'B4 含 .. 的路径被规范化成真实路径')
   }
   {

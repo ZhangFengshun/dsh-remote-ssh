@@ -74,11 +74,12 @@ console.log('A · 模块加载（真实 import）')
     }
     check(missing.length === 0, `源码里的运行时依赖都能解析（已链接 ${linked.join(', ') || '无'}${missing.length ? '；缺失 ' + missing.join(', ') : ''}）`)
 
-    copyFileSync(target, join(dir, 'index.js'))
+    const entry = join(dir, 'index.mjs')
+    copyFileSync(target, entry)
     let mod
     let error = null
     try {
-      mod = await import(pathToFileURL(join(dir, 'index.js')).href)
+      mod = await import(pathToFileURL(entry).href)
     } catch (e) {
       error = e
     }

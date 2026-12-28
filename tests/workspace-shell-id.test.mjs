@@ -26,6 +26,7 @@ function grab(name) {
 
 function loadReconcile() {
   const factory = new Function('workspaceRegistry', 'settingsFace',
+    grab('async function findUniqueNativeWorkspace') + '\n' +
     grab('async function reconcileShellWorkspaceIds') + '\nreturn reconcileShellWorkspaceIds;')
   return factory
 }
@@ -126,6 +127,26 @@ console.log('C · 反查失败/查不到：保持空值、不炸、不写盘')
   check(n === 2, '两条都尝试过（一条抛错不影响另一条）')
 }
 
+console.log('C2 · DSH 0.4 使用明确 id，只在没有 id 且路径匹配唯一时回填')
+{
+  const { face, writes } = fakeSettings([
+    { id: 'known', mirrorPath: 'C:\\mirrors\\shared', shellWorkspaceId: 'original' },
+    { id: 'ambiguous', mirrorPath: 'C:\\mirrors\\shared' },
+    { id: 'legacy', mirrorPath: 'C:\\mirrors\\unique' },
+  ])
+  const calls = []
+  const registry = {
+    findByMainDirectory: async (path) => {
+      calls.push(path)
+      return path.endsWith('shared') ? [{ id: 'other' }, { id: 'original' }] : [{ id: 'one' }]
+    },
+  }
+  const list = await loadReconcile()(registry, face)()
+  check(list[0].shellWorkspaceId === 'original' && calls.length === 2, '已有 id 不按路径反查或改写')
+  check(!list[1].shellWorkspaceId, '多个工作区共用路径 → 不猜 id')
+  check(list[2].shellWorkspaceId === 'one' && writes.length === 1, '唯一匹配 → 正常回填')
+}
+
 console.log('D · 缺 workspaceRegistry / 缺 mirrorPath')
 {
   const { face, writes } = fakeSettings([{ id: 'w1', title: 'p', remotePath: '~/p', mirrorPath: 'C:\\mirrors\\w1' }])
@@ -147,7 +168,7 @@ console.log('E · 源码接线（宿主侧三处必须同时成立）')
   check(/shellWorkspaceId: workspaceId \? String\(workspaceId\) : ""/.test(src), 'createRemoteWorkspace 把原生 id 一并落盘')
   check(/listWorkspaces: async \(\) => \(\{ ok: true, workspaces: await reconcileShellWorkspaceIds\(\) \}\)/.test(src),
     'listWorkspaces 先回填再返回（老用户升级后立即正确，无需重装工作区）')
-  check(/await workspaceRegistry\.resolveByPath\(ws\.mirrorPath\)/.test(grab('async function reconcileShellWorkspaceIds')),
+  check(/await findUniqueNativeWorkspace\(ws\.mirrorPath\)/.test(grab('async function reconcileShellWorkspaceIds')),
     '回填依据是镜像路径与 registry 的对应关系')
   check(!/workspaceRegistry\.resolveByPath\(ws\.title\)/.test(src), '不得用标题去反查（那正是 #31 的病根）')
 }
