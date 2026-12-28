@@ -3,6 +3,14 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 上游对拍记录（2026-12-28，better-sidebar 0.37.0：无新端点，无需接管；配套关系变化）
+
+**对拍**：`~/.dsh/profiles/ci-deps` 重装为 `dsh-better-sidebar@0.37.0 + yaml@2.9.1 + @deepseek-ai/schemastery@3.18.4`（CI 同款 `npm i --prefix … --legacy-peer-deps` 配方，4 秒），全量 **58 文件 / 3207 断言 / 0 失败**。逐字节 diff 0.36.0 → 0.37.0（两版 tarball 解包对比）：**没有任何新增 API 路由**，只有两处上游内部改动——① `resolveWorkspaceDirectory()`：工作区主目录改从 `registry.environments.mainDirectory(envId)` 解析、保留 legacy `workspace.path` 回退（上游对 DSH 0.4 的适配，印证了 #51 修复里我们用 `environments` API 的方向正确）；② 注入键 `connection.authentication` → `connection:authentication`（上游内部服务，本插件从不注入，无交集）。**结论：无需接管、无需发版。**
+
+**配套关系变化（重要，用户侧指引）**：`dsh-better-sidebar@0.37.0` 的 **peer 已放弃 DSH 0.3 线**（0.3.0-rc.5 兼容门直接拒装，本机沙箱实测）。即：**DSH 0.3.x 宿主上最新可用的是 0.36.0；0.37.0 是给 0.4.0-rc.x 配套的**。本插件两条线都支持（peer 显式列线），不受影响。
+
+**沙盒真机（新组合首次验证）**：`0.4.0-rc.1 + dsh-web-app@0.4.0-rc.1 + dsh-better-sidebar@0.37.0 + 本插件 2.4.63`（免豁免安装）：宿主启动、三端点 200、无头 Chrome 全新 profile **0 未捕获异常 / 0 console error / 0 log error**、宿主日志无插件错误。0.3 线（rc.5 + 0.36.0 + 2.4.63）已在 2.4.63 轮验证。`ci-deps` 对拍基线自此与 `@latest` 同步在 **0.37.0**（CI 的 tests.yml 仍钉 0.26.1，未动）。
+
 ### 2.4.63 发布实据（2026-12-28，issue #52：池化会话 stdin 异步 EPIPE 带崩宿主）
 
 **来源**：`AsterNighT`（DSH Desktop 0.3.0-rc.5 + 2.4.60，核对过 main 2.4.62 同路径）：12-26/12-28 三次宿主崩溃，致命异常 `fatal uncaught exception: Error: write EPIPE`，堆栈 `CommandSession._next (lib/index.js:803)` / `_check (753)`。报告自带根因（只监听 stdout 的 end/error，stdin 的异步 EPIPE 无人接）、建议修法（stdin error 监听 + 写前守卫）与本地验证；无 PR，按其方案自行实现。
