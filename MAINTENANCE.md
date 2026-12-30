@@ -3,6 +3,31 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.64 发布实据（2026-12-30，issue #54 / PR #55：本地工作区 >20MB 文件预览/下载 400）
+
+**来源**：外部贡献者 `STofone` 的 issue #54 + PR #55（同一作者自带补丁与 369 行测试）。本插件 exact 接管 `/sidebar/file` 的**本地工作区分支**仍是旧 `readFile` + 20MB 硬上限（`info.size > 20*1024*1024` → `400 not a file or too large`），截走了上游 better-sidebar 本地的流式下发与 Range 能力；远端 64MB 取回是另一分支。
+
+**独立复核结论（合并理由）**：只改本地分支；路径归属（`sessionCwdFrom` / `resolveSessionPath`）与信任围栏代码未动；先等流 `open` 再写响应头（打开失败仍由外层 catch 回 400）；文档类带与上游一致的沙箱 CSP；`nosniff` / `no-referrer`；`pipeline` 收束客户端断连。合并干净无冲突（`git merge --no-ff 143150d`），保留作者提交。
+
+**验证**：
+- 全量（本机含 WSL + `ci-deps@0.37.0`）：**59 文件 / 3286 断言 / 0 失败 / 无 SKIP**（3207 + 79 新测试；`session-path` 断言数不变、挂具改真 `Writable`）。主分支 `tests` CI run **52723217337 success**（head `e91b46d`）。（注：fork PR 头 `143150d` 的 workflow 运行显示 failure 但 jobs 列表为空、日志已不可读，且其提交已被本方完整合入并在主分支全绿验证。）
+- **沙盒真机前后对照**（隔离临时 `DSH_HOME`、0.4.0-rc.1 + web-app@0.4.0-rc.1 + better-sidebar@0.37.0，同一个 25,000,000 字节文件，只换插件 tgz）：
+  - 2.4.63：`GET /sidebar/file?sessionId=sb-sess&path=…&cwd=…&download=1` → **400** `not a file or too large`（复现）；
+  - 2.4.64：同请求 **200**、25,000,000 B、SHA-256 `eb13a8bc…` 与源文件完全一致；Range `0-1023` / 后缀 `24998976-` / 开放 `24990000-` 均 **206** + 正确 `Content-Range`，分片与源切片逐字节一致（BYTES-IDENTICAL ×3）；越界 `30000000-` → **416**；小文件 200、缺失文件 400。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | PR merge `143150d`（merge 后本地 HEAD）+ release `e91b46d`（4 文件） |
+| npm tarball | shasum `eccfa5cd3cbd3c743b780f33394d8fd2c54906c4`（回下载 sha1 == shasum）；版本级 URL 200；`dist-tags.latest=2.4.64`；解包 `lib/index.js` SHA256 `ba2a015a…` == 仓库 |
+| tag / Release | `v2.4.64`（annotated，指向 `e91b46d`），`releases/latest` = `v2.4.64` |
+| 回帖 / 状态 | issue #54 `issuecomment-8216816354`（PR 正文 `Fixes #54` 使其随 merge 自动关闭）；PR #55 已自动标为 MERGED，`issuecomment-8216816968` |
+
+**这次踩的坑 / 经验**：
+1. **PR 正文带 `Fixes #N` 会在 merge 时自动关闭 issue** —— 想发回帖的话 merge 后先 `gh issue comment`（issue 已关不影响评论），不必再 `gh issue close`（幂等提示 already closed）。
+2. **`/sidebar/file` 端点要求 `sessionId` 非空**：手动 curl 只带 `path`/`cwd` 会拿到 `400 sessionId and path are required`（handler 前置校验）；做真机冒烟时给一个非空占位 `sessionId` + `cwd` 即可走本地分支。
+3. **curl 的 cookie 文件带 `#HttpOnly_` 前缀行**：改用 `node fetch` 手工解析 `cookies.txt` 时若过滤掉 `#` 开头的行就会丢掉 HttpOnly 会话 Cookie → 401。用 `curl -b <file>`（原生认该格式）最稳，或解析时只剥 `#HttpOnly_` 前缀。
+4. **复核 fork PR 用本地 `git merge --no-ff <oid>` 而不是往 worktree junction node_modules**：既保留 PR 的 MERGED 标记与作者提交，又避开 worktree + junction 被 `remove --force` 连带删除主仓库依赖的老坑（2.4.63 实据）。
+
 ### 上游对拍记录（2026-12-28，better-sidebar 0.37.0：无新端点，无需接管；配套关系变化）
 
 **对拍**：`~/.dsh/profiles/ci-deps` 重装为 `dsh-better-sidebar@0.37.0 + yaml@2.9.1 + @deepseek-ai/schemastery@3.18.4`（CI 同款 `npm i --prefix … --legacy-peer-deps` 配方，4 秒），全量 **58 文件 / 3207 断言 / 0 失败**。逐字节 diff 0.36.0 → 0.37.0（两版 tarball 解包对比）：**没有任何新增 API 路由**，只有两处上游内部改动——① `resolveWorkspaceDirectory()`：工作区主目录改从 `registry.environments.mainDirectory(envId)` 解析、保留 legacy `workspace.path` 回退（上游对 DSH 0.4 的适配，印证了 #51 修复里我们用 `environments` API 的方向正确）；② 注入键 `connection.authentication` → `connection:authentication`（上游内部服务，本插件从不注入，无交集）。**结论：无需接管、无需发版。**
