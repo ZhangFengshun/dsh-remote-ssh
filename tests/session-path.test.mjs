@@ -15,7 +15,10 @@
 //      `/sidebar/file`、`git.*`、`open.external` —— 相对路径必须落在会话 cwd 下；
 //      取不到会话 cwd 时必须**报错**，绝不能读到宿主目录里的同名文件（宿主目录里放了 canary 文件）。
 //   C. 接线与文档：所有落点都归一；这些处理器里不再出现 process.cwd() 兜底；版本/CHANGELOG/README。
-import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, createReadStream } from 'node:fs'
+import { once } from 'node:events'
+import { pipeline } from 'node:stream/promises'
+import { Writable } from 'node:stream'
 import {
   stat, open, readFile, writeFile, rename, rm, mkdir, opendir, lstat
 } from 'node:fs/promises'
@@ -74,6 +77,18 @@ function makeRes() {
     end(body) { if (body !== undefined && res.body === undefined) { res.raw = body } ; return res },
     setHeader() { return res }
   }
+  return res
+}
+/** `/sidebar/file` 的本地分支现在以流写响应：这里用真 Writable 当 res，正文收集进 raw（Buffer）。 */
+function makeStreamRes() {
+  const res = new Writable({
+    write(chunk, _enc, cb) { res.chunks.push(chunk); cb() }
+  })
+  res.status = 0
+  res.headers = undefined
+  res.chunks = []
+  res.writeHead = (status, headers) => { res.status = status; res.headers = headers; return res }
+  Object.defineProperty(res, 'raw', { get() { return Buffer.concat(res.chunks) } })
   return res
 }
 const writeJson = (res, status, obj) => { res.status = status; res.body = obj }
@@ -280,25 +295,26 @@ try {
 
   // ---- /sidebar/file ----
   {
-    const md = new Function('join', 'stat', 'readFile', 'ctx', 'requestTrust', 'trustErrorMessage',
+    const md = new Function('join', 'stat', 'readFile', 'createReadStream', 'once', 'pipeline', 'ctx', 'requestTrust', 'trustErrorMessage',
       'writeJson', 'matchRemoteWorkspace', 'mediaTypeForPath', 'readRemoteInfoSync', 'getProfile',
-      MODULE_HELPERS + '\n' + grab(src, 'function sessionCwdFrom') + '\n' + grab(src, 'async function handleSidebarFile') +
+      MODULE_HELPERS + '\n' + grab(src, 'function sessionCwdFrom') + '\n' + grab(src, 'function byteRangeOf') + '\n' +
+      grab(src, 'async function streamLocalFileToResponse') + '\n' + grab(src, 'async function handleSidebarFile') +
       '\nreturn handleSidebarFile;')(
-      join, stat, readFile, makeCtx(sessionDir), requestTrust, (w) => 'blocked: ' + w,
+      join, stat, readFile, createReadStream, once, pipeline, makeCtx(sessionDir), requestTrust, (w) => 'blocked: ' + w,
       writeJson, () => null, () => 'text/plain', () => null, () => null
     )
     const fileReq = (qs) => ({ method: 'GET', url: '/sidebar/file?' + qs, headers: {} })
-    let res = makeRes()
+    let res = makeStreamRes()
     await md(fileReq('sessionId=sess-1&path=' + encodeURIComponent('tools/x.py')), res)
     check(res.status === 200 && String(res.raw) === 'SESSION-CONTENT',
       'B30 /sidebar/file 相对路径 → 读会话 cwd 下的文件（旧代码 ENOENT 到宿主目录）')
-    res = makeRes()
+    res = makeStreamRes()
     await md(fileReq('sessionId=sess-1&cwd=' + encodeURIComponent(otherDir) + '&path=' + encodeURIComponent('otherSub/z.txt')), res)
     check(res.status === 200 && String(res.raw) === 'OTHER-CONTENT', 'B31 /sidebar/file 里显式 cwd 参数优先于会话 cwd')
-    res = makeRes()
+    res = makeStreamRes()
     await md(fileReq('sessionId=sess-UNKNOWN&path=' + encodeURIComponent('tools/canary.txt')), res)
     check(res.status === 400 && String(res.raw) !== 'HOST-CANARY', 'B32 /sidebar/file 解析不了 → 400，不读宿主 canary')
-    res = makeRes()
+    res = makeStreamRes()
     await md(fileReq('sessionId=sess-1&path=' + encodeURIComponent(join(sessionDir, 'tools', 'x.py'))), res)
     check(res.status === 200 && String(res.raw) === 'SESSION-CONTENT', 'B33 /sidebar/file 绝对路径照旧可用')
   }
