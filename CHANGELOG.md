@@ -2,6 +2,22 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.64] — 2026-12-30
+
+### 修复：本地工作区超过 20MB 的文件预览/下载不再被 400 拒绝，改为流式下发并支持 Range（issue #54，PR #55）
+
+**问题**（`STofone` 报告并附 PR）：本插件用 `kind: "exact"` 接管 `/sidebar/file` 时，**本地工作区**分支仍是旧写法 `readFile` 整块读入内存 + 写死 20MB 上限（`info.size > 20 * 1024 * 1024` → `400 not a file or too large`）。于是同时装着 `dsh-better-sidebar` 时，本地工作区里 >20MB 的 MP4 / 日志在侧边栏预览、下载一律 400 —— 上游 better-sidebar 原本的本地流式下发能力被本插件的 fallback 分支截走了（与是否连接 SSH 无关；远端分支的 64MB 取回上限是另一条路径，不动）。
+
+**修法**（合并 PR #55，`143150d`，只改本地工作区分支）：
+- **流式下发**：移除 20MB 上限与 `readFile`，改用 `createReadStream` + `pipeline`（背压控制内存）；先等读流 `open` 再写响应头，打开失败由外层 catch 回 400；目录 / 非普通文件返回 400 `not a file`。
+- **单段 Range**：`byteRangeOf` 支持 `bytes=a-b` / `bytes=a-` / `bytes=-n`（`206` + `Content-Range` + 准确 `Content-Length`），越界/空文件带 Range 回 `416 bytes */size`，畸形头与多段 Range 忽略并整文件 `200`；所有响应带 `Accept-Ranges: bytes`。
+- **MIME 与安全响应头**：补 MP4/WebM/MOV、MP3/M4A/WAV 等音视频及 CSS/JS/字体 MIME（`<video>` 内联播放需要 `video/mp4` 而不是 `application/octet-stream`）；统一 `nosniff` + `no-referrer`，HTML/SVG 带与上游一致的沙箱 CSP；`download=1` 的 UTF-8 `Content-Disposition` 保持。
+- **不变的安全约束**：路径归属（`sessionCwdFrom` / `resolveSessionPath`，取不到会话 cwd 时报错而不回落到宿主目录）与信任围栏代码未动，既有 B30–B33 断言在流式响应下继续通过。
+
+**测试**：新增 `tests/sidebar-file-stream.test.mjs`（真实 HTTP server + `ServerResponse`，覆盖 42MB MP4 完整 SHA-256、各类 Range 分片哈希、416、空文件、响应头、目录/缺失文件、并发与客户端中途断开）；`session-path.test.mjs` 的 `/sidebar/file` 挂具改为真 `Writable` 收集流输出。全量 **59 文件 / 3286 断言 / 0 失败**（本机含 WSL 与 `ci-deps` 0.37.0 对拍，无 SKIP）。
+
+**验证**：独立沙箱 `0.4.0-rc.1`（当前 latest）+ `better-sidebar@0.37.0` + 本插件 tgz 真机实测 >20MB 文件下载/预览与 Range（见 MAINTENANCE.md「2.4.64 发布实据」）。
+
 ## [2.4.63] — 2026-12-28
 
 ### 修复：池化 SSH 会话写 stdin 的异步 EPIPE 不再带崩整个 DSH 宿主（issue #52）
