@@ -3,6 +3,30 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.65 发布实据（2026-12-30，issue #56：命令产物不自动写回；新增只读差异清单）
+
+**来源**：`siegluo` 的新 issue #56（DSH 0.4.1-alpha.1 / macOS）。写回桥只包装 agent 的 `write` / `edit`，`bash` 在镜像目录产生的文件（如 `archify` finalize 的 5 个交付物）只落本地镜像、远端缺失且无任何提示；报告者自己给出三层建议，其中「最小改动：显式且可核对」被采纳，自动写回命令产物明确不做（构建缓存/临时 dump 会无声推到共享集群）。
+
+**修法**：新增只读模型工具 `remote_ssh_diff`（`lib/index.js`，+106 行），复用 `syncOutput` schema（新增声明 `truncated`）与 `syncOptsFrom` 选项组装；`remoteMirrorOnlyDiff` 用一条 `tar -tf <remotePath> [exclude] [scope]` 经一次性 SSH（`runRemote`，不占池化会话）取远端清单，本地有界 walk（`SYNC_SCAN_BUDGET_MS` / `SYNC_SCAN_MAX_FILES`，跳过 `.remote-ssh.json` 与占位 README）对照，返回 `onlyMirrorTotal` + 前 20 条 `onlyMirror` + `truncated` / `notice`。支持 `workspaceId` / `paths` / `exclude` / `timeoutMs`，不推送、不删镜像、不写远端。镜像目录说明文件与中英 README 补明「命令产物不在自动写回范围」。
+
+**测试**：新增 `tests/remote-diff.test.mjs` **21 条**（真实镜像目录树 + 远端清单对照、变异负向控制、paths/exclude/通配/列表上限/远端失败、工具注册与静态接线）；`tests/sync-safety.test.mjs` 入口数 4→5；`tests/cancel.test.mjs` 工具总数 15→16、`stripAbort` 出口 2→3。全量 **61 文件 / 3307 断言 / 0 失败 / 无 SKIP**（`ci-deps` 0.37.0 对拍）；CI `tests` run **52764350275 success**（head `846fa16`）。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `846fa16`（8 文件） |
+| npm tarball | shasum `b02b89217e74dcb865eacf0f92e16cd0820e59d0`（回下载 sha1 == shasum）；版本级 URL 200（发布后约 2 分钟先 404、随后 200）；`dist-tags.latest=2.4.65`；解包 `lib/index.js` SHA256 `eb489b9ad51d765588d115c9ba1f80291345e6d03d83544137e520f302d9f370` == 仓库 == 沙箱安装版，`lib/client.js` `f759099c…` 未变 |
+| tag / Release | `v2.4.65`（annotated），`releases/latest` = `v2.4.65` |
+| 回帖 | issue #56 `issuecomment-8223250558` |
+
+**沙盒真机**：隔离 `DSH_HOME` + 一次性 profile，栈 `0.4.0-rc.2`（`dist-tags.latest/next`）+ `dsh-web-app@0.4.0-rc.2` + `dsh-better-sidebar@0.37.0` + 本插件 2.4.65 tgz（免豁免安装、bundle 顺序 base/web-app/better-sidebar/remote-ssh、安装版 lib 与仓库逐字节一致）；启动 token 换签名 Cookie（303）后 `/remote-ssh/api/listProfiles`、`/sidebar/api/fs.realpath`（`..` 归一）、`/sidebar/api/git.repositories` 均 200；全新 Chrome user-data-dir + CDP 引导 **0 未捕获异常 / 0 console error / 0 log error**，标题 `DeepSeek Harness`，正文含工作区名；沙箱进程与临时目录已清理，真实 `~/.dsh/profiles/ci-deps`（0.37.0）未改动。
+
+**这次踩的坑 / 经验**：
+1. **新增 helper 插在 `remoteSyncUp` 前面会破坏现有测试的源码切片**：`sync-safety.test.mjs` 与 `tool-output-schema.test.mjs` 用 `grab('async function remoteSyncUp')` + `src.indexOf('function syncErrText(')` … `remoteSyncUp` 尾部取整段实现；新函数放在这段之前、且其注释缺少 `*/` 闭合时，`upIdx` 定位与 `new Function` 注入会断。把新 helper 放在 `remoteSyncUp` 之前但**保证注释闭合、且 `remoteSyncUp` 的函数头紧接独立注释块**，回归断言即可继续通过。
+2. **变异负向控制的精确字符串会被新增代码撞车**：`windows-remote.test.mjs` E7 用 `t.replace('resolveTimeoutMs(timeoutMs), signal);', ...)` 全局替换第一个命中；新增的 `runnerForMirrorOnly` 若含同样子串且排在 `runPooled` 前面，E7 会误伤新函数而不使 C13 变红。给新调用点加注释/改写形状（如 `/* cancel */ signal`）即可保持变异锚点唯一。
+3. **CDP 冒烟须用首次打印的启动 token**：host.log 被第二次启动失败的 EADDRINUSE 覆盖后，grep 会取不到 token；保留最初 URL 中的 token 才能拿到正确页面（401 与 0 异常不是同一件事）。
+
+**遗留**：issue #56 补充观察的两条（本地 `rm` 不传播到远端、`writeback-mtimes.json` 不清理；远端独有文件无法 `edit`）未在本版处理，留待后续单独跟踪；`remote_ssh_diff` 只比对文件存在性，不做内容哈希或远端独有文件清单。
+
 ### 2.4.64 发布实据（2026-12-30，issue #54 / PR #55：本地工作区 >20MB 文件预览/下载 400）
 
 **来源**：外部贡献者 `STofone` 的 issue #54 + PR #55（同一作者自带补丁与 369 行测试）。本插件 exact 接管 `/sidebar/file` 的**本地工作区分支**仍是旧 `readFile` + 20MB 硬上限（`info.size > 20*1024*1024` → `400 not a file or too large`），截走了上游 better-sidebar 本地的流式下发与 Range 能力；远端 64MB 取回是另一分支。
