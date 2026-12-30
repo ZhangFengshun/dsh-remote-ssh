@@ -145,7 +145,7 @@ console.log('C · 工具注册与静态接线')
   check(/runRemote\(subprocess/.test(tool), 'C2 走一次性 SSH，不占池化会话')
   check(/remoteMirrorOnlyDiff\(/.test(tool) && /stripAbort\(r\)/.test(tool), 'C3 调用只读对照并净化返回值')
   check(!/remoteSyncUp\(/.test(tool) && !/remoteSyncDown\(/.test(tool), 'C4 不触碰任何同步写路径')
-  check(/syncOutput/.test(tool) && /syncOptsFrom\(ws, args\)/.test(tool), 'C5 复用 syncOutput schema 与选项组装')
+  check(/additionalProperties: false/.test(tool) && /onlyMirror/.test(tool) && /onlyRemote/.test(tool) && /syncOptsFrom\(ws, args\)/.test(tool), 'C5 独立 diff schema（含 onlyMirror/onlyRemote，additionalProperties:false）与选项组装')
   check(/Read-only/.test(tool) && /不推送/.test(tool), 'C6 工具描述明确只读、不推送')
   check(/remote_ssh_diff/.test(grab(src, 'function remoteWorkspaceReadme')), 'C7 镜像目录说明文件列出新工具')
   check(/truncated: \{ type: "boolean" \}/.test(src.slice(src.indexOf('const syncOutput'), src.indexOf('const syncOutput') + 1500)),

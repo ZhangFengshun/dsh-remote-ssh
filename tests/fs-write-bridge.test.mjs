@@ -154,7 +154,7 @@ console.log('B · findMirrorRoot（真实文件系统）')
 console.log('C · 接线')
 {
   check(/ctx\.inject\(\["fs"\]/.test(src), '软注入 ctx.fs（缺失时不阻塞插件挂载）')
-  check(/installFsWriteBridge\(svc, \{ onWritten: mirrorWriteToRemote, log: ctx\.logger \}\)/.test(src), '桥接到 mirrorWriteToRemote')
+  check(/installFsWriteBridge\(svc, \{[\s\S]{0,200}onWritten: mirrorWriteToRemote/.test(src), '桥接到 mirrorWriteToRemote')
   check(/if \(restoreFsWrite\) \{ try \{ restoreFsWrite\(\); \}/.test(src), '清理时恢复原方法')
   check(/const hit = findMirrorRoot\(absPath\);\s*\n\s*if \(!hit\) return;/.test(src), '非镜像路径直接返回（本地工作区零影响）')
   check(/await remoteWriteFileChunked\(runPooled, p, remoteFile, content\)/.test(src), '走 remoteWriteFileChunked 定向写该文件（小文件内部仍走 remoteWriteFile，>4 MiB 分块）')

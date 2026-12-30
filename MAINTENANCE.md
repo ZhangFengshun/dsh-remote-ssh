@@ -3,6 +3,34 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.66 发布实据（2026-12-30，issue #56 补充观察：远端独有文件 edit 必败 / mtime 残留 / 差异方向）
+
+**来源**：#56 报告者 `siegluo` 的补充观察（2.4.65 轮承诺单独跟踪），用户指令「立即修复 bug」驱动。2.4.65 由当晚 21:00 例行计划任务发布（本会话后来经跨会话消息确认并核实状态文件一致）。
+
+**根因（对上游 `@deepseek-ai/dsh-tool-fs` / `dsh-util-file-operations` 0.4.0-rc.2 源码核对确认）**：
+
+1. **远端独有文件 `edit` 报 `file changed since it was read`**：
+   - 上游 `edit` 工具 `execute` 调 `files.fs.resolve`（只规范化路径，不查存在性）→ `ctx.waterfall("fs/edit-intent", target, …)` 取 `expected`（policy 插件给的 `replaceIfVersion` 版本来自 `read` 时 `fs/observed` 记录的 `info.version`）→ `files.fs.editText(target, edit, intent, …)`。
+   - 本插件读桥（#29，`installFsReadBridge`）让远端独有文件 `read` 读到了远端内容，`fs/observed` 记录的 `version` 是远端合成的 `"remote:file:size:mtime"`；但写桥（`installFsWriteBridge`）把 `editText` 原样交给本地后端（`target.targetKey` 就是本地镜像路径）—— 本地文件不存在 → 必抛 `FS_STALE_VERSION`（或 ENOENT）。重读读的仍是远端，版本仍是 `remote:…`，所以「重读后仍如此」。
+   - 本地 version 格式是 `dev:ino:size:mtimeNs:ctimeNs`（`dsh-util-file-operations` `versionOf`），与远端字符串结构不同 → **正确做法不是伪造本地 version，而是物化成真实本地文件再交给原生本地后端**。
+2. **`writeback-mtimes.json` 残留**：`remote_ssh_delete` / `remote_ssh_move` 成功后只清了读缓存，没调 freshness 记录清理 → 下次同名文件在本地创建再 edit，`freshnessVerdict` 拿旧 `prevStamp` 对比已消失的远端 → 判定「远端这份已经不存在了（我们上次推送过，之后被删除或改名）」而护栏 B 拦截。
+3. **`remoteMirrorOnlyDiff`（2.4.65）过滤 bug**：`if (!excludePaths.length && remoteFiles.has(child)) continue;` —— 只要 `exclude` 非空就不去重远端已有文件，导致 `onlyMirror` 混入两端共有的文件。
+
+**修法与边界**：
+- **写桥物化远端影子**（`materializeRemoteShadow`，仅 hooks 全齐时启用）：本地缺失且远端存在 → `createIfAbsent` 拒绝；核对 `expected.version`（`remote:` 前缀）与当前远端 `size:mtime` 不一致抛 `FS_STALE_VERSION`；远端字节经临时文件 + 原子 rename 落镜像 → 调原生本地 `write`/`edit`/`patch`（传 `expected=undefined`，因为远端版本核对已完成，交给本地后端的是真实本地文件 + 原生 `withLock`）→ `onWritten` 照旧走 `mirrorWriteToRemote`（护栏 B / `writeBack` / `writeBackExclude` 全生效）。
+- **本地 `rm` 不传播是刻意保留的安全设计**（`bash` 一次 `rm -rf` 绝不能自动映射为远端 `rm -rf`）：用 `remote_ssh_diff` 新增 `direction`（`mirror-only` / `remote-only` / `both`）把「远端有、本地镜像没有」的差异显式摆出来，确认后用 `remote_ssh_delete` 删。`remote_ssh_diff` 改用独立 `additionalProperties:false` schema（含 `onlyRemote`/`onlyRemoteTotal`），不再与 `syncOutput` 共享。
+
+**测试**：`tests/remote-edit-and-delete.test.mjs` **25 条**全绿（含远端版本过期拒绝、子树 mtime 精确清理不误伤 `sub2`/`a.txt.bak`、direction 三态、`exclude` 去重修复、无 hooks 零回归、变异负向控制）；同步更新 `fs-write-bridge` 接线正则（多行 hooks 对象）与 `remote-diff` C5 schema 断言（独立 diff schema）。全量 **62 文件 / 3332 断言 / 0 失败 / 无 SKIP**（138 s）。
+
+**沙盒真机**：`0.4.0-rc.2`（当前 latest）+ `web-app@0.4.0-rc.2` + `dsh-better-sidebar@0.37.0` + 2.4.66 tgz（免豁免安装，安装版 lib 与仓库 SHA256 `7c26881e…` 一致）：三端点 200，无头 Chrome 全新 profile 0 未捕获异常 / 0 console error / 0 log error，宿主日志无插件错误。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | 见下（release commit 后补） |
+| npm / Release / CI | 见下 |
+
+**遗留**：未在真机 SSH 远端 + 真实模型 `edit` 工具层跑端到端（需 sshd + agent loop；行为证据为写桥测试里的真实本地文件读写 + 模拟宿主 version 守卫 + 对上游源码逐行核对）。报告者「`hengzhi-review.html` 出现在远端但 mtime 无记录、git 无历史」的谜团仍未解释 —— 一个可能来源是侧栏编辑器保存（走 `/sidebar/api/fs.write`）或其它同步通道，留待观察。
+
 ### 2.4.65 发布实据（2026-12-30，issue #56：命令产物不自动写回；新增只读差异清单）
 
 **来源**：`siegluo` 的新 issue #56（DSH 0.4.1-alpha.1 / macOS）。写回桥只包装 agent 的 `write` / `edit`，`bash` 在镜像目录产生的文件（如 `archify` finalize 的 5 个交付物）只落本地镜像、远端缺失且无任何提示；报告者自己给出三层建议，其中「最小改动：显式且可核对」被采纳，自动写回命令产物明确不做（构建缓存/临时 dump 会无声推到共享集群）。

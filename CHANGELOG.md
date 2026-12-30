@@ -2,6 +2,26 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.66] — 2026-12-30
+
+### 修复：远端独有文件可用 `edit` 直接修改；`delete`/`move` 清理 mtime 记录；`remote_ssh_diff` 支持远端独有方向（issue #56 补充观察）
+
+**来源**：`siegluo` 在 #56 里的两条补充观察（2.4.65 轮承诺「后续单独跟踪」），外加本轮代码核查发现的两个附带缺陷。
+
+1. **远端独有文件 `edit` 必报 `file changed since it was read`**：
+   - 根因：#29 的读桥（`installFsReadBridge`）让 `read` 能读到「远端有、本地镜像没有」的文件，并记录远端的合成版本（`remote:file:size:mtime`）；但写桥 `installFsWriteBridge` 把 `editText` 原样交给**本地**后端——本地镜像里根本没有这份文件，本地 `replaceIfVersion` 乐观锁必然失败（既报 stale 版本，也是"重读后仍如此"的原因：重读读的仍是远端）。
+   - 修法：写桥新增「远端影子物化」（`materializeRemoteShadow`，仅在显式传入 `reader` / `localStat` / `materialize` hooks 时启用）——对 `writeText` / `editText` / `patchText`，若本地不存在且远端存在：① `createIfAbsent` 与本地语义一致拒绝覆盖未读文件；② 按 `expected.version` 核对远端当前 `size:mtime`，变了抛 `FS_STALE_VERSION` 不静默覆盖；③ 把远端字节经临时文件 + 原子 rename 物化到本地镜像；④ 调原生本地 `write`/`edit`/`patch`（真实文件锁、原生乐观锁与 CRLF 处理），随后照旧经 `onWritten` 走 `mirrorWriteToRemote` 推回远端（护栏 B、`writeBack` 开关、`writeBackExclude` 全部生效）。
+   - **向后兼容**：本地已有的文件、非镜像路径、纯新建路径一行代码不变；未传新 hooks 时保持 2.4.65 原行为（既有 `fs-write-bridge` 测试的 fake 服务完全照旧）。
+2. **`remote_ssh_delete` / `remote_ssh_move` 不清理 `writeback-mtimes.json`**（本地 `rm` / 远端删改相关残留）：
+   - 新增 `freshnessForgetUnder`（按目录前缀清子树，不误伤 `sub2/` 或 `a.txt.bak` 这类同前缀兄弟）：删除/移动成功后清掉源路径（及目标路径）的全部旧 mtime 记录。修复「用 `remote_ssh_delete` 删了远端，之后在本地同名重建再推，被护栏 B 拿旧记录误判为『远端已被删除』而拦截」的问题。
+3. **本地 `rm` 不传播的设计说明 + `remote_ssh_diff` 扩展**：
+   - **刻意不自动把本地 `rm` 传播到远端**：`bash` 里一次 `rm -rf` 或清理临时目录若直接映射成远端 `rm -rf`，在共享集群上会造成不可逆数据丢失——与自动写回命令产物同理，保持「只写不自动删」。自查改用 `remote_ssh_diff` 新增的 `direction` 参数：`mirror-only`（默认，旧行为）/ `remote-only`（列出远端有、本地镜像没有的文件，如本地删了未传播的残留）/ `both`，配 `direction: "remote-only"` 确认后用 `remote_ssh_delete` 显式删除。
+   - **顺手修复 2.4.65 `remoteMirrorOnlyDiff` 的两个过滤缺陷**：① `exclude` 非空时（`excludePaths.length > 0`）跳过了 `remoteFiles.has(child)` 过滤，导致远端已有的文件被误列进「镜像独有」清单；② 修复后 `paths` / `exclude` 对镜像侧与远端侧使用**同一套**过滤函数（抽成 `isExcluded` / `inPathsScope`）。输出新增 `onlyRemote` / `onlyRemoteTotal` 字段（`remote_ssh_diff` 改用独立的 `additionalProperties: false` schema，不再与 `syncOutput` 混用；原有 `onlyMirror` / `onlyMirrorTotal` 字段保持不变）。
+
+**测试**：新增 `tests/remote-edit-and-delete.test.mjs` **25 条**（A 远端独有 edit/write/patch/版本过期拦截/纯新建兼容；B 本地已有文件 expected 透传不变 + 无 hooks 零回归；C `freshnessForgetUnder` 子树清理不误伤兄弟前缀；D `direction` 三种模式、`paths` 收窄、`exclude` 过滤修复；E 源码接线 + 变异负向控制）；同步更新 `fs-write-bridge` 接线正则（多行 hooks）与 `remote-diff` C5 schema 断言（独立 diff schema）。全量 **62 文件 / 3332 断言 / 0 失败**（目标值，以实跑为准）。
+
+**验证**：沙箱真机 0.4.0-rc.2（当前 latest）+ better-sidebar 0.37.0 起宿主验证插件加载与端点正常。详见 MAINTENANCE.md「2.4.66 发布实据」。
+
 ## [2.4.65] — 2026-12-30
 
 ### 新增：只读差异清单 `remote_ssh_diff`，命令产物不再无声漏推（issue #56）

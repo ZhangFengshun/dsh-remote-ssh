@@ -46,7 +46,7 @@
 **一条命令安装**（无需 token、API Key 或额外配置）：
 
 ```bash
-dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.65
+dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.66
 ```
 
 安装后**重启 DSH**。`@zhangfengshun/dsh-remote-ssh` 必须在 bundles 列表中排在 `dsh-better-sidebar` **之后**。
@@ -161,7 +161,7 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 - **`push` 不污染远端根**：始终排除 `.remote-ssh.json`（连接信息绝不推到远端），并排除插件写的占位 `README.md`（你自己写的同名文件不受影响）。
 - ⚠️ **`exclude` 不抑制被显式列进 `paths` 的路径**（tar 对命令行点名的成员不做 `--exclude` 过滤）：要排除大目录，请把 `paths` 提到它的父目录，让大目录成为「成员」而不是「目标」。另外，不匹配任何内容的 exclude 模式**不会报错也不会提示**（tar 的语义），别把"传了没反应"当成参数被丢弃的证据。
 - **镜像目录是"出站缓冲区"，不是远端快照**：agent 的 `write` 会同时写镜像与远端对应文件；`remote_ssh_push` 是这些改动的**回推通道**。要在会话里读远端最新内容请用「文件」页签或 `remote_ssh_cat` —— 镜像里的内容可能已经过期。
-- **命令产物不在自动写回范围（2.4.65 起可自查）**：写回桥只包装 agent 的 `write` / `edit`；在镜像目录里用 `bash` / `remote_ssh_exec` 跑命令（如构建、脚本、`archify` 等）产生的文件只会落在镜像里，**不会自动推到远端**，且没有任何失败提示。交付前调用只读的 `remote_ssh_diff` 列出「镜像独有文件」，确认后用 `remote_ssh_push` 补推；**不要**用自动写回来期望覆盖命令产物（构建缓存、临时 dump 也不该无声推到共享集群）。
+- **命令产物不在自动写回范围（2.4.65 起可自查）**：写回桥只包装 agent 的 `write` / `edit`；在镜像目录里用 `bash` / `remote_ssh_exec` 跑命令（如构建、脚本、`archify` 等）产生的文件只会落在镜像里，**不会自动推到远端**，且没有任何失败提示。交付前调用只读的 `remote_ssh_diff` 列出「镜像独有文件」，确认后用 `remote_ssh_push` 补推；**不要**用自动写回来期望覆盖命令产物（构建缓存、临时 dump 也不该无声推到共享集群）。本地 `bash` 里 `rm` 也不会自动删远端（安全设计：避免误删共享集群文件），自查远端残留用 `remote_ssh_diff` 传 `direction: "remote-only"`（或 `"both"`），确认后用 `remote_ssh_delete` 删除。2.4.66 起 `edit` / `write` 也能直接改「远端有、本地镜像没有」的文件（自动从远端物化到镜像、核对版本后写回远端）。
 - **写回桥（issue #24）**：`write`/`edit` 落本地镜像后会把同一份内容推到远端。2.4.24 起：
   - **超过 4 MiB 的内容也照推**（分块 base64 追加 + 远端字节数校验）—— 旧版这里是确定性失败，"写日志、模型看不见"，于是模型以为远端已有该文件；
   - **推送失败会明确报错**，消息里写清"本地镜像已写入成功、只是没同步到远端"，并给出 `remote_ssh_push` 这条补救路径。想恢复"只写日志、不影响工具返回"的旧行为：设置 `writeBackFailure: "log"`（或环境变量 `DSH_REMOTE_SSH_WRITEBACK_FAILURE=log`）——**2.4.26 起**这种模式下被护栏 B 拦下时，那份带补救步骤的完整报告也会写进日志（此前只记一行短提示，等于"只报告、不推送"却没有报告）。
@@ -195,7 +195,7 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 | `remote_ssh_move` | 移动/重命名 |
 | `remote_ssh_sync` | 远端同步到本地镜像（**整树**：可用 `paths`/`exclude` 收窄，体积超限会被拒，镜像独有文件默认不删） |
 | `remote_ssh_push` | 本地镜像推送回远端（自动排除插件自有的 `.remote-ssh.json` 与占位 `README.md`） |
-| `remote_ssh_diff` | **只读**列出本地镜像有、远端没有的文件（命令产物自查；不推送、不删除，`paths` / `exclude` 可收窄） |
+| `remote_ssh_diff` | **只读**列两端差异（`direction`：`mirror-only` 默认 / `remote-only` / `both`）：命令产物自查 + 本地 `rm` 未传播的远端残留自查；不推送、不删除 |
 
 远程工作区会话中调用工具可免填 `profileId` 等连接参数。`remote_ssh_exec` 使用持久 SSH 会话池，单命令实测 ≈15× 提速。
 
