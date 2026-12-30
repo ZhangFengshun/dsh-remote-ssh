@@ -26,8 +26,10 @@
 
 | 项 | 值 |
 | --- | --- |
-| 提交 | 见下（release commit 后补） |
-| npm / Release / CI | 见下 |
+| 提交 | release `702e9f5`（9 文件 +547/−25） |
+| npm tarball | shasum `6d4656177c7bbbe1228fc87cbe558de185f4fad2`（回下载 sha1 == shasum）；版本级 URL 200；`dist-tags.latest=2.4.66`；解包 `lib/index.js` SHA256 `7c26881e…` == 仓库 |
+| tag / Release | `v2.4.66`（annotated，指向 `702e9f5`），`releases/latest` = `v2.4.66` |
+| CI | `tests` run **52779071960 success**（head `702e9f5`） |
 
 **遗留**：未在真机 SSH 远端 + 真实模型 `edit` 工具层跑端到端（需 sshd + agent loop；行为证据为写桥测试里的真实本地文件读写 + 模拟宿主 version 守卫 + 对上游源码逐行核对）。报告者「`hengzhi-review.html` 出现在远端但 mtime 无记录、git 无历史」的谜团仍未解释 —— 一个可能来源是侧栏编辑器保存（走 `/sidebar/api/fs.write`）或其它同步通道，留待观察。
 
