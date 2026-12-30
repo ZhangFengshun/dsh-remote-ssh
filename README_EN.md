@@ -46,7 +46,7 @@ A **DSH** plugin like **VSCode Remote-SSH**: connect to remote HPC / servers via
 **One command** (no token, API key or extra configuration needed):
 
 ```bash
-dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.64
+dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.65
 ```
 
 **Restart DSH** after installation. `@zhangfengshun/dsh-remote-ssh` must come **after** `dsh-better-sidebar` in the bundles list.
@@ -161,6 +161,7 @@ Returns `{ ok, exitCode, stdout, stderr, error, truncated, isTimeout }` — e.g.
 - **`push` no longer pollutes the remote root**: `.remote-ssh.json` (connection details) is always excluded, as is the plugin's placeholder `README.md` — a `README.md` you wrote yourself is untouched.
 - ⚠️ **`exclude` does not filter paths listed explicitly in `paths`** (tar does not apply `--exclude` to command-line members): to drop a large directory, list its parent in `paths` so the directory becomes a member rather than a target. Also note that an exclude pattern matching nothing is **neither an error nor a warning** (tar semantics), so "I passed an exclude and nothing happened" is not evidence that the option was dropped.
 - **The mirror is an outbound buffer, not a remote snapshot**: the agent's `write` updates both the mirror and the corresponding remote file, and `remote_ssh_push` is the channel that carries such changes back. To read the current remote content inside a session use the Files tab or `remote_ssh_cat` — the mirror may be stale.
+- **Command outputs are not auto-written back (checkable since 2.4.65)**: the write-back bridge only wraps the agent's `write` / `edit`. Files produced by `bash` / `remote_ssh_exec` in the mirror directory (builds, scripts, `archify`, etc.) land in the mirror only and are **never pushed automatically**, with no warning. Before declaring deliverables complete, call the read-only `remote_ssh_diff` to list mirror-only files and push the ones you want with `remote_ssh_push`; do not expect automatic write-back to cover command outputs (and build caches / temporary dumps should not be pushed silently to a shared cluster).
 - **Write-back bridge (issue #24)**: after `write`/`edit` lands in the local mirror, the same content is pushed to the remote. Since 2.4.24:
   - **content over 4 MiB is pushed too** (chunked base64 appends plus a remote byte-count check) — previously this failed deterministically with only a log line, so the model assumed the remote already had the file;
   - **a failed push is reported as an error** stating that the local mirror write succeeded and pointing at `remote_ssh_push`. Restore the log-only behaviour with `writeBackFailure: "log"` (or `DSH_REMOTE_SSH_WRITEBACK_FAILURE=log`) — **since 2.4.26** that mode also writes guard B's full remedy report to the log (it used to log one short line, i.e. "report instead of push" with no report at all);
@@ -194,6 +195,7 @@ Returns `{ ok, exitCode, stdout, stderr, error, truncated, isTimeout }` — e.g.
 | `remote_ssh_move` | Move/rename |
 | `remote_ssh_sync` | Sync remote to local mirror (**whole tree**: narrow it with `paths`/`exclude`, oversized roots are refused, mirror-only files are never deleted silently) |
 | `remote_ssh_push` | Push local mirror back to remote (the plugin's own `.remote-ssh.json` and placeholder `README.md` are always excluded) |
+| `remote_ssh_diff` | **Read-only** list of files present in the local mirror but missing on the remote (check command outputs; no push, no deletes, `paths` / `exclude` narrow the scope) |
 
 In a remote-workspace session, `profileId` and other connection params can be omitted. `remote_ssh_exec` uses the persistent SSH session pool and measures ≈15× faster per command.
 

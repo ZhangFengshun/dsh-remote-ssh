@@ -428,7 +428,7 @@ function grab(text, name) {
     check(start >= 0 && src.slice(start, start + 500).includes('=> transfer(args, exec,'), 'E ' + name + ' 透传 exec')
   }
   const allTools = [...src.matchAll(/name: "(remote_ssh_[a-z_]+)"/g)].map((m) => m[1])
-  check(allTools.length === 15, 'E 工具总数 15（' + allTools.length + '）')
+  check(allTools.length === 16, 'E 工具总数 16（' + allTools.length + '）')
   check(allTools.filter((t) => [...SSH_TOOLS, ...transfers].includes(t)).length === 13, 'E 其中 13 个走 SSH')
 
   // M. 变异负向控制：断言必须有牙
@@ -530,7 +530,7 @@ function grab(text, name) {
   // sync / push 的 output schema 是 additionalProperties:false，所以必须净化
   check(/additionalProperties: false/.test(grab(src, 'const syncOutput = {')) || /additionalProperties: false/.test(src.slice(src.indexOf('const syncOutput'), src.indexOf('const syncOutput') + 900)),
     'G3 syncOutput 是 additionalProperties:false（多一个字段就会被宿主拒）')
-  check((src.match(/return stripAbort\(/g) || []).length === 2, 'G4 sync 与 push 两个出口都净化了返回值')
+  check((src.match(/return stripAbort\(/g) || []).length === 3, 'G4 sync、push 与 diff 三个出口都净化了返回值')
   check(/pipe\.isAbort \? \{ ok: false, isAbort: true, error: pipe\.error \}/.test(src),
     'G5 runTarPipe 的取消会透到 sync/push 结果；普通失败不带 isAbort（否则 schema 校验会红）')
 

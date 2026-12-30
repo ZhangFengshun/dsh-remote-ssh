@@ -406,7 +406,7 @@ console.log('F · 静态防线（源码级不变式）')
 
   // 2.4.43 起工具入口的 opts 后面还跟一个 signal（issue #35），所以尾巴不再固定是 `))`
   const entryCount = (src.match(/syncOptsFrom\(ws, (?:a|args)\)(?:, sig)?\)/g) || []).length
-  check(entryCount === 4, '四处入口（2 工具 + 2 HTTP）都走 syncOptsFrom（实际 ' + entryCount + '）')
+  check(entryCount === 5, '五处入口（3 工具 + 2 HTTP）都走 syncOptsFrom（实际 ' + entryCount + '）')
   // 工具入口的 runner 从裸 runPooled 换成 signalRunner(sig)（同一池化执行器 + 取消信号）
   const downCount = (src.match(/remoteSyncDown\(subprocess, (?:runPooled|signalRunner\(\w+\)), /g) || []).length
   check(downCount === 2, '两处 sync 入口都把池化 runner（runPooled / 带信号的 signalRunner）作为体积探测 runner 传入（实际 ' + downCount + '）')

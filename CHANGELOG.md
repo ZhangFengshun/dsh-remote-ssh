@@ -2,6 +2,19 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.65] — 2026-12-30
+
+### 新增：只读差异清单 `remote_ssh_diff`，命令产物不再无声漏推（issue #56）
+
+**问题**（`siegluo` 报告）：写回桥只包装 agent 的 `write` / `edit`；在镜像目录里用 `bash`（如 `archify` 生成交付物）产生的文件只落本地镜像，不会自动推到远端，也没有任何提示。于是同一批交付物两端数量不一致，远端链接失效而 agent 仍报告「已交付」。现有 `writeBack` / `writeBackExclude` 只管写回桥，覆盖不到命令产物；自动写回命令产物又会把构建缓存、临时 dump 无声推到共享集群，风险更大。
+
+**修法**（按报告者的「最小改动：显式且可核对」方向）：
+- 新增只读模型工具 `remote_ssh_diff`：列出「本地镜像有、远端没有」的文件（镜像相对路径，最多 20 条 + 总数 + `truncated` 标志），支持 `workspaceId` / `paths` / `exclude` / `timeoutMs`；远端用一条 `tar -tf` 经一次性 SSH 取清单，本地有界 walk 对照，不推送、不删镜像、不写远端、不占用池化 SSH 会话。
+- 排除插件自有 `.remote-ssh.json` 与占位 `README.md`（内容指纹），与 `remoteSyncDown` 的镜像独有文件保护口径一致；结果严格匹配共用的 `syncOutput` schema（新增声明 `truncated`）。
+- 镜像目录说明文件（`remoteWorkspaceReadme`）与中英 README 补明「命令产物不在自动写回范围」及 `remote_ssh_diff` 自查路径。
+
+**测试**：新增 `tests/remote-diff.test.mjs`（21 条：真实镜像目录树 + 远端清单对照、变异负向控制、paths/exclude/通配/截断/失败路径、工具注册与静态接线）；同步更新 `tests/sync-safety.test.mjs`、`tests/cancel.test.mjs` 的入口数与工具总数断言。全量 **61 文件 / 3307 断言 / 0 失败**（含 WSL 与 `ci-deps` 0.37.0 对拍，无 SKIP）。
+
 ## [2.4.64] — 2026-12-30
 
 ### 修复：本地工作区超过 20MB 的文件预览/下载不再被 400 拒绝，改为流式下发并支持 Range（issue #54，PR #55）
