@@ -3,6 +3,28 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.68 发布实据（2026-12-31，issue #56 复测：`direction` 在 `syncOptsFrom` 丢失）
+
+**来源**：`siegluo` 在 2.4.67 复测（02:37Z）：tar 命令修复确认通过（`remote_ssh_diff` 能正常返回、macOS bsdtar 3.5.3 远端跑通），但指出 `remote-only`/`both` 的远端独有一半永远为空，根因定位到 `syncOptsFrom` 没返回 `direction`。
+
+**核实**：`remote_ssh_diff` 的 `execute` 调 `remoteMirrorOnlyDiff(..., syncOptsFrom(ws, args))`；`syncOptsFrom` 返回对象只有 `paths/exclude/force/maxBytes/timeoutMs/repairNames` —— 确实没有 `direction` → `o.direction` 恒 undefined → 回落 `mirror-only`。**为什么 2.4.67 的测试没抓到**：D 段直接调 `remoteMirrorOnlyDiff(..., { direction: 'both' })` 绕过了工具选项组装函数（与 2.4.67 实据里「mock runner 没真跑 tar」是同型教训：测试绕过了真实调用链）。
+
+**修法**：`syncOptsFrom` 返回对象补 `direction: src.direction`（sync/push 不读该字段，无影响）。`wantRemote` 为 true 时 `onlyRemoteTotal: 0` / `onlyRemote: []` 本就显式返回（可区分「查过为 0」与「没查」），透传修好后自然生效。
+
+**测试**：`tests/remote-edit-and-delete.test.mjs` D 段新增 D6–D9：D6 `syncOptsFrom` 透传 `direction`；D7 经 `syncOptsFrom` 链路传 `both` 时远端独有显式 `0`/`[]`；D8 经链路传 `remote-only` 真正列出远端独有 2 条；D9 变异负向控制。全量 **62 文件 / 3339 断言 / 0 失败**（43.6 s）。
+
+**沙盒真机**：`0.4.0-rc.2`（latest）+ web-app + better-sidebar 0.37.0 + 2.4.68 tgz：三端点 200、无头 Chrome 全新 profile 0 未捕获异常 / 0 console error / 0 log error。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `1f50c66`（6 文件 +35/−6，含测试 D6–D9） |
+| npm tarball | shasum `fc1507f567c471e783c77544b7b46882b87156da`（回下载 sha1 == shasum）；版本级 URL 200；`dist-tags.latest=2.4.68`；解包 `lib/index.js` SHA256 `93c097c1…` == 仓库 |
+| tag / Release | `v2.4.68`（annotated，指向 `1f50c66`），`releases/latest` = `v2.4.68` |
+| CI | `tests` run **52888400459 success**（head `1f50c66`，job full-suite success） |
+| 回帖 | issue #56（`issuecomment` 见 GitHub；保持 open 请报告者复测） |
+
+**这次的经验**：**测试必须覆盖「工具 execute 的选项组装 → 核心函数」整条链**。2.4.67 和 2.4.68 两次漏检同源：一次是 mock runner 绕过了真 tar，一次是直接调核心函数绕过了 `syncOptsFrom`。以后给工具加新参数时，静态断言要同时覆盖「schema 声明」与「组装函数透传」两处。
+
 ### 2.4.67 发布实据（2026-12-31，issue #56 复测：`remote_ssh_diff` 的 `tar -tf` 拿目录当归档 + runner 参数错位）
 
 **来源**：`siegluo` 在 2.4.66 复测（12-30 15:58Z）：#56 其余三项修复全部确认通过（远端独有 edit、delete mtime 清理、direction schema），但 `remote_ssh_diff` 仍失败，直接指出 `tar -tf '<目录>'` 在 bsdtar 下必错，并诚实标注「GNU tar 没实测是推断」「你们测试是不是 mock runner」。
