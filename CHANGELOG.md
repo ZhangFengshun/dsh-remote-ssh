@@ -2,6 +2,18 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.68] — 2026-12-31
+
+### 修复：`remote_ssh_diff` 的 `direction` 参数在 `syncOptsFrom` 里被丢弃，`remote-only` / `both` 静默退化成 `mirror-only`（issue #56 复测）
+
+**问题**（`siegluo` 在 2.4.67 复测中指出）：`remote_ssh_diff` 的 `execute` 用 `syncOptsFrom(ws, args)` 组装选项，而 `syncOptsFrom` 只返回 `paths / exclude / force / maxBytes / timeoutMs / repairNames` —— **没有 `direction`**。于是 `remoteMirrorOnlyDiff` 里 `o.direction` 恒为 `undefined`，回落到默认 `mirror-only`，远端独有清单永远不计算（`onlyRemoteTotal` / `onlyRemote` 字段干脆不出现，不报错、不告警）。
+
+**为什么 2.4.67 测试没抓到**：`tests/remote-edit-and-delete.test.mjs` 的 D 段直接调 `remoteMirrorOnlyDiff(..., { direction: both })`，绕过了工具的选项组装函数；工具调用链（`syncOptsFrom` → `remoteMirrorOnlyDiff`）从未被测到。
+
+**修法**：`syncOptsFrom` 返回对象补上 `direction: src.direction`（`sync` / `push` 不读该字段，零影响）。`wantRemote` 为 true 时 `onlyRemoteTotal: 0` + `onlyRemote: []` 本就是显式返回（可区分「查过为 0」与「没查」），修好透传后自然生效。
+
+**测试**：`tests/remote-edit-and-delete.test.mjs` D 段新增 **D6–D9**：D6 断言 `syncOptsFrom` 透传 `direction`；D7 经 `syncOptsFrom` 链路传 `both` 时远端独有显式返回 `0` / `[]`；D8 经链路传 `remote-only` 真正列出远端独有文件；D9 **变异负向控制**——删掉 `direction: src.direction` 后 D6 失配。全量 **62 文件 / 3339 断言 / 0 失败**（目标值，以实跑为准）。
+
 ## [2.4.67] — 2026-12-31
 
 ### 修复：`remote_ssh_diff` 远端清单命令把目录传给 `tar -tf`（在 bsdtar 与 GNU tar 上均必失败）+ runner 参数错位导致报「未知错误」（issue #56 复测）

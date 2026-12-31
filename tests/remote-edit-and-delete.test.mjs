@@ -255,8 +255,8 @@ console.log('D · remoteMirrorOnlyDiff：direction（remote-only/both）与 excl
     src.slice(src.indexOf('// ===== Windows 远程支持 ====='), src.indexOf('// ===== Windows 远程支持结束 ====='))
   const realShellQuote = new Function('return ' + grab(src, 'function shellQuote'))()
   const factory = new Function('process', 'readdir', 'readFile', 'existsSync', 'join', 'shellQuote', 'shellQuotePath', 'sshArgv',
-    block + '\nreturn { remoteMirrorOnlyDiff };')
-  const { remoteMirrorOnlyDiff } = factory(
+    block + '\nreturn { remoteMirrorOnlyDiff, syncOptsFrom };')
+  const { remoteMirrorOnlyDiff, syncOptsFrom } = factory(
     process,
     (await import('node:fs/promises')).readdir,
     (await import('node:fs/promises')).readFile,
@@ -285,6 +285,21 @@ console.log('D · remoteMirrorOnlyDiff：direction（remote-only/both）与 excl
   check(rBoth.ok && rBoth.onlyMirrorTotal === 1 && rBoth.onlyRemoteTotal === 2, 'D4 direction=both 同时给出两侧差异计数')
   const rP = await remoteMirrorOnlyDiff(runner, { id: 'p' }, '/remote/ws', mRoot, { direction: 'both', paths: ['sub'] })
   check(rP.ok && rP.onlyRemoteTotal === 0, 'D5 paths 收窄时 remote-only 也只统计范围内（目录本身不计）')
+
+  // 2.4.68 回归（siegluo 2.4.67 复测）：走真实选项组装链 syncOptsFrom(ws, args) → remoteMirrorOnlyDiff
+  // 旧实现 syncOptsFrom 的返回里没有 direction → o.direction 恒 undefined → 静默退化为 mirror-only。
+  const optsBoth = syncOptsFrom({ id: 'w1' }, { paths: ['sub'], direction: 'both' })
+  check(optsBoth.direction === 'both', 'D6 syncOptsFrom 透传 direction（2.4.67 在此丢失 → remote-only 静默失效）')
+  const rChainBoth = await remoteMirrorOnlyDiff(runner, { id: 'p' }, '/remote/ws', mRoot, optsBoth)
+  check(rChainBoth.ok && rChainBoth.onlyRemoteTotal === 0 && Array.isArray(rChainBoth.onlyRemote) && rChainBoth.onlyRemote.length === 0,
+    'D7 经 syncOptsFrom 链路传 direction=both 时，远端独有计数为显式 0 且数组为 []（可区分「查过为 0」与「没查」）')
+  const optsRemoteOnly = syncOptsFrom({ id: 'w1' }, { direction: 'remote-only' })
+  const rChainRemote = await remoteMirrorOnlyDiff(runner, { id: 'p' }, '/remote/ws', mRoot, optsRemoteOnly)
+  check(rChainRemote.ok && rChainRemote.onlyRemoteTotal === 2 && rChainRemote.onlyRemote.includes('remote-only.txt'),
+    'D8 经 syncOptsFrom 链路传 direction=remote-only 时真正列出远端独有文件（2 条）')
+  // 变异负向控制：把 syncOptsFrom 里的 direction 行删掉后，optsBoth.direction 必须为 undefined（证明 D6 踩在修复点上）
+  const mutatedSync = src.replace(/direction: src\.direction\s*\n\s*\};/, '};')
+  check(mutatedSync !== src && !/direction: src\.direction/.test(mutatedSync), 'D9 变异负向控制：删 direction 透传后 D6 断言会失配')
 }
 
 console.log('E · 源码接线与静态断言')
