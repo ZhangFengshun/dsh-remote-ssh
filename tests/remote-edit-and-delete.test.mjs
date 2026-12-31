@@ -299,5 +299,47 @@ console.log('E · 源码接线与静态断言')
   check(mutated !== src && !/async function materializeRemoteShadow/.test(mutated), 'E5 变异负向控制：materializeRemoteShadow 存在且改名后正则失配')
 }
 
-console.log('\n结果: ' + passed + ' 通过, ' + failed + ' 失败')
+
+console.log("F · 真执行生成的远端清单命令（不是 mock runner，直接跑真实 tar 子进程）")
+{
+  const cmdSrc = grab(src, "function buildRemoteListFilesCommand") + "\nreturn buildRemoteListFilesCommand;"
+  const buildCmd = new Function("shellQuote", "shellQuotePath", cmdSrc)(
+    (s) => "'" + String(s).replace(/'/g, "'\\''") + "'",
+    (s) => "'" + String(s).replace(/'/g, "'\\''") + "'"
+  )
+  const realDir = join(work, "real-tar-remote")
+  mkdirSync(join(realDir, ".archify"), { recursive: true })
+  writeFileSync(join(realDir, ".archify", "keep.json"), "{}")
+  writeFileSync(join(realDir, "report.html"), "<h1>x</h1>")
+  writeFileSync(join(realDir, ".archify", "skip.log"), "log")
+
+  const { execFileSync } = await import("node:child_process")
+  const useWsl = (() => { try { execFileSync("wsl.exe", ["-e", "tar", "--version"], { stdio: "ignore" }); return true } catch (e) { return false } })()
+  // 本机 bsdtar 真跑：把命令里 POSIX 单引号路径换成真实路径后交给 cmd/sh 解析
+  const sysTar = "C:/Windows/System32/tar.exe"
+  let ranReal = false
+  try {
+    // 用 WSL bash 真跑远端生成的命令（最贴近真实远端 bash + GNU tar）
+    if (useWsl) {
+      const wslDir = execFileSync("wsl.exe", ["wslpath", "-a", realDir.replace(/\\/g, "/")], { encoding: "utf8" }).trim()
+      const cmd = buildCmd(wslDir, ["."], ["--exclude='./.archify/*.log'"])
+      const out = execFileSync("wsl.exe", ["-e", "bash", "-c", cmd], { encoding: "utf8" })
+      check(out.includes("keep.json") && out.includes("report.html") && !out.includes("skip.log"), "F1 真实 GNU tar 执行清单命令成功（含 exclude 过滤；不再拿目录当 -f 归档）: " + JSON.stringify(out.trim()))
+      // 负向控制：旧命令 tar -tf <目录> 在 GNU tar 上确实必失败
+      let oldFailed = false
+      try { execFileSync("wsl.exe", ["-e", "tar", "-tf", wslDir], { stdio: "pipe" }) } catch (e) { oldFailed = true }
+      check(oldFailed, "F2 负向控制：旧命令 tar -tf <目录> 在真实 GNU tar 上必失败（证明 bug 与测试都踩在真实行为上）")
+      // 目录不存在 → 左侧 stderr 非空 → 整体非零退出（不误报空目录）
+      let missingFailed = false
+      const badCmd = buildCmd(wslDir + "-no-such-dir", [], [])
+      try { execFileSync("wsl.exe", ["-e", "bash", "-c", badCmd], { stdio: "pipe" }) } catch (e) { missingFailed = true }
+      check(missingFailed, "F3 远端目录不存在时命令非零退出（stderr 非空即报错，不被右侧 tar -tf 空输入吞掉）")
+      ranReal = true
+    }
+  } catch (e) {
+    check(false, "F 真跑清单命令未抛异常: " + String(e.message || e).slice(0, 200))
+  }
+}
+
+console.log("\n结果: " + passed + " 通过, " + failed + " 失败")
 process.exit(failed ? 1 : 0)

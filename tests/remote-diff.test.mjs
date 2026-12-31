@@ -61,8 +61,8 @@ const { remoteMirrorOnlyDiff, SYNC_LIST_CAP } = fns
 
 const PROFILE = { id: 'p1', host: 'h', user: 'u', port: 22 }
 let cmds = []
-const runnerOf = (stdout, ok = true) => async (p, argv, stdinData, maxBytes, split, timeoutMs, role) => {
-  cmds.push(argv.join(' '))
+const runnerOf = (stdout, ok = true) => async (p, cmd, stdinData, maxBytes, split, timeoutMs, role) => {
+  cmds.push(typeof cmd === 'string' ? cmd : (cmd || []).join(' '))
   return { ok, stdout, error: ok ? '' : 'ssh failed', stderr: '' }
 }
 
@@ -93,7 +93,7 @@ console.log('A · 真实镜像目录 vs 远端 tar -tf 清单')
       'A2 精确列出命令产物（镜像独有 3 条，排序且排除插件自有文件）')
     check(!r.onlyMirror.includes('.remote-ssh.json') && !r.onlyMirror.includes('README.md'), 'A3 插件自有占位文件不计入差异')
     check(!('remotePath' in r) && !('isAbort' in r), 'A4 只读结果不含推送字段（严格匹配 syncOutput schema）')
-    check(cmds.length === 1 && /tar -tf '\/remote\/proj'/.test(cmds[0]), 'A5 只用一条只读 tar -tf 命令，无 tar xf / 推送')
+    check(cmds.length === 1 && /tar -cf - -C '\/remote\/proj'/.test(cmds[0]) && /\| tar -tf -/.test(cmds[0]) && !/tar xf/.test(cmds[0]), 'A5 只用一条只读 tar -cf|tar -tf 管道命令（不读目录为归档、无 tar xf 推送）')
 
     // 负向控制：把远端清单清空，全部普通文件应变成镜像独有；再让镜像文件都出现在远端，清单应归零
     const rEmpty = await remoteMirrorOnlyDiff(runnerOf(''), PROFILE, '/remote/proj', mirror, {})
@@ -123,7 +123,7 @@ console.log('B · paths / exclude / 截断 / 失败路径')
     const rScoped = await remoteMirrorOnlyDiff(runnerOf(''), PROFILE, '/remote/proj', mirror, { paths: ['out'], exclude: ['cache'] })
     check(rScoped.onlyMirrorTotal === SYNC_LIST_CAP + 5 && !rScoped.onlyMirror.some((x) => x.startsWith('cache/')),
       'B3 paths 收窄到 out/、exclude 过滤 cache/')
-    check(cmds.length === 1 && /tar -tf '\/remote\/proj'.*'out'/.test(cmds[0]) && /--exclude=/.test(cmds[0]),
+    check(cmds.length === 1 && /tar -cf - -C '\/remote\/proj'.*'out'/.test(cmds[0]) && /--exclude=/.test(cmds[0]),
       'B4 远端命令带 scope 与 shell 引用的 exclude')
 
     const rWild = await remoteMirrorOnlyDiff(runnerOf(''), PROFILE, '/remote/proj', mirror, { exclude: ['*.bin'] })

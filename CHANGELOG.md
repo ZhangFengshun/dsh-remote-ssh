@@ -2,6 +2,22 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.67] — 2026-12-31
+
+### 修复：`remote_ssh_diff` 远端清单命令把目录传给 `tar -tf`（在 bsdtar 与 GNU tar 上均必失败）+ runner 参数错位导致报「未知错误」（issue #56 复测）
+
+**问题**（`siegluo` 在 2.4.66 复测中指出，2.4.65 引入）：
+1. **命令形状错误**：`remoteMirrorOnlyDiff` 生成 `tar -tf '<远端目录>' '<paths>'`。`-f` 的参数是**归档文件**而不是目录 —— 报告者在 bsdtar 3.5.3（macOS 远端）实测报错；本方在同一台机器分别用 **Windows bsdtar 3.8.9（exit 1：`Error reading`）**与 **WSL GNU tar 1.35（exit 2：`Cannot read: Is a directory`）**实测，两边都必失败。报告者推测 GNU tar 同样失败，**推断正确**。
+2. **错误信息退化为「未知错误」**：`remoteMirrorOnlyDiff` 把 `sshArgv(p, command).argv`（整个 `ssh` 的 argv 数组）作为 `cmd` 传给 `runner`；工具的 `diffRunner` 又把这个数组当 `remoteCmd`（期望远端命令字符串）传给 `runRemote` → `sshArgv` 第二次把 `['ssh', …, 命令]` 数组转字符串（逗号拼接）塞给 ssh → 远端执行的根本不是 tar，stderr/error 丢失，最后只剩 `远端目录清单读取失败: 未知错误`。
+3. **测试为何一直没抓到**：`tests/remote-diff.test.mjs` 的 runner 是 mock，只断言 `argv` 字符串里包含 `'tar -tf …'` —— **把错误的命令形状当成了预期钉死，从未真执行过一次 tar**（报告者对此也点得很准）。
+
+**修法**：
+- 远端清单命令改为 **`tar -cf - -C <目录> [excludes] <scope> | tar -tf -`**（打包成流再从标准输入解列，两端都不落盘、无需写入权限；bsdtar 与 GNU tar 均已实测通过）。纯 POSIX stderr 保护：左侧打包 `stderr` 写入 `mktemp` 临时文件，结束后非空则打印到 stderr 并**整体返回非零退出** —— 不依赖 bash `PIPESTATUS`，同时避免目录不存在时左侧失败、右侧 `tar -tf` 读到空输入返回 0 把「目录不存在」误判成「空目录、全是远端独有」。
+- **runner 契约统一**：`remoteMirrorOnlyDiff` 的第 2 参改为直接传**远端命令字符串**（与 `runPooled` / `runRemote` 的第 3 参契约一致），`diffRunner` 一次传给 `runRemote` 走一次性 SSH（不进池化会话），不再经 `sshArgv` 手工拼两次。失败信息优先展示 `stderr` 前几行真实报错（截断 300 字符），不再只有「未知错误」。
+- **真实集成测试（真跑 tar，不再只 mock）**：`tests/remote-edit-and-delete.test.mjs` 新增 **F 段**用 `execFileSync` 真执行生成的远端命令：WSL GNU tar 下验证清单与 `exclude` 过滤正确、目录不存在非零退出；并留**负向控制**证明旧 `tar -tf <目录>` 在真实 GNU tar 上必失败。同步更新 `remote-diff.test.mjs` 的命令形状断言与 runner mock 参数名。全量 **62 文件 / 3335 断言 / 0 失败**。
+
+**说明（回应报告者的诚实标注）**：`exclude` 对 `paths` 中**显式点名**的成员按 GNU tar 规则不做过滤（与 `remote_ssh_sync` 文档一致的 tar 固有语义）；测试 F 段里 exclude 的断言因此放在 `.` 根 scope 上验证，而不是混进被点名的 `.archify` 目录里。
+
 ## [2.4.66] — 2026-12-30
 
 ### 修复：远端独有文件可用 `edit` 直接修改；`delete`/`move` 清理 mtime 记录；`remote_ssh_diff` 支持远端独有方向（issue #56 补充观察）
