@@ -3,6 +3,28 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.69 发布实据（2026-12-31，issue #57：`streamText` 首次迭代 `FS_NOT_FOUND` 逃逸 → 远程 `AGENTS.md` 未注入）
+
+**来源**：`HaoZhang16` 的报告（DSH 0.4.0-rc.1 + 2.4.63、0.4.0-rc.2 + 2.4.68 均可复现）：远程工作区项目根 `AGENTS.md` 未自动注入模型上下文（本地全局 `~/.dsh/AGENTS.md` 正常）。报告自带根因、复现方式与测试盲区，精准到行号。
+
+**根因**：`installFsReadBridge` 的 `patched.streamText` 只把 `orig.streamText(target, signal)` 的**调用**包进 try/catch；真实 `dsh-fs-local` 的 `streamText` 是 async 生成器 —— 文件检查（`FS_NOT_FOUND`/`ENOENT`）发生在**首次 `next()`**，早已离开 try/catch。本地镜像没有、远端有的 `AGENTS.md`：`stat` 回退远端成功，`streamText` 首迭代抛错逃逸 → DSH 指令加载器 `for await` 捕获后标 `unavailable`。普通 `read` 小文件走 `readText`（立即 await）所以正常。既有 `fs-read-bridge.test.mjs` 的 fake 是「调用时直接抛」，从未覆盖「首次迭代才抛」。
+
+**修法**（`patched.streamText`）：try/catch 内先 `await gen.next()` 探测首块 —— 迭代阶段抛 not-found 才回退远端（`remoteTextOf` → `localFirst`，无镜像抛本地原错、不泄 `NO_MIRROR`）；本地存在则 `yield first.value; yield* gen`（`finally` 里 `gen.return()` 防早退泄漏）；空文件返回空流；非 not-found（`EACCES` 等）原样抛出不走远端。
+
+**测试**：`fs-read-bridge.test.mjs` 新增 **C7 段 11 条**（首次迭代才抛错的 async 生成器 fake，按报告者建议构造）：C7b/C7c 修复前红灯，修复后全绿；覆盖远端回退/真正 `readWhole`/只探测一次/无镜像抛原错不告警/EACCES 透出/本地存在与空文件零回归。全量 **62 文件 / 3350 断言 / 0 失败**。
+
+**沙盒真机**：`0.4.0-rc.2`（latest）+ web-app + better-sidebar 0.37.0 + 2.4.69 tgz：三端点 200，无头 Chrome 全新 profile 0 未捕获异常 / 0 console error / 0 log error。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `d93ab9e`（6 文件 +130/−4） |
+| npm tarball | shasum `a8ec5c874d20085f4c079a5d214d5afdad4de263`（回下载 sha1 == shasum）；版本级 URL 200；`dist-tags.latest=2.4.69`；解包 `lib/index.js` SHA256 `23b51442…` == 仓库 |
+| tag / Release | `v2.4.69`（annotated，指向 `d93ab9e`），`releases/latest` = `v2.4.69` |
+| CI | `tests` run **52914726763 success**（head `d93ab9e`） |
+| 回帖 | issue #57 `issuecomment-8246288324`（感谢 + 说明已先修发布，欢迎补真实指令加载器集成测试 PR） |
+
+**这次的经验**：**包装返回 async 生成器的服务方法，try/catch 必须包到第一次 `next()`**——调用本身不执行任何 I/O。「调用时抛」和「首次迭代时抛」在 JS 里是两回事，测试 fake 要区分两者（这次 fake 恰好只覆盖了前者）。与 2.4.67/2.4.68 的「mock 没真跑」「绕过真实调用链」同属一类：**测试替身与真实实现的行为差**。
+
 ### 2.4.68 发布实据（2026-12-31，issue #56 复测：`direction` 在 `syncOptsFrom` 丢失）
 
 **来源**：`siegluo` 在 2.4.67 复测（02:37Z）：tar 命令修复确认通过（`remote_ssh_diff` 能正常返回、macOS bsdtar 3.5.3 远端跑通），但指出 `remote-only`/`both` 的远端独有一半永远为空，根因定位到 `syncOptsFrom` 没返回 `direction`。
