@@ -2,6 +2,18 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.69] — 2026-12-31
+
+### 修复：远程工作区的 `AGENTS.md` 等指令文件未被注入 —— `streamText` 首次迭代的 `FS_NOT_FOUND` 逃逸（issue #57）
+
+**来源**：`HaoZhang16` 的报告（DSH 0.4.0-rc.1 + 2.4.63、0.4.0-rc.2 + 2.4.68 均可复现）——定位、复现思路与测试盲区全都说中了。
+
+**根因**：#29 的读桥（`installFsReadBridge`）对 `streamText` 只把 `orig.streamText(target, signal)` 的**调用**包在 try/catch 里；但真实 `dsh-fs-local` 的 `streamText` 是 **async 生成器** —— 文件存在性检查（抛 `FS_NOT_FOUND` / `ENOENT`）发生在**首次迭代 `next()`**，此时早已离开 try/catch。于是本地镜像没有、远端有的 `AGENTS.md`：`stat` 能回退远端拿到元数据，`streamText` 却在首次迭代抛错 —— DSH 指令加载器 `for await` 捕获后把规则文件标成 `unavailable`，项目 `AGENTS.md` 不会进入模型上下文。普通 `read` 对小文件走 `readText`（立即 await、catch 得到）所以能读。
+
+**修法**（`patched.streamText`）：在 try/catch 内先 `await gen.next()` 探测首块 —— 首块迭代抛出 not-found 才回退远端（与 `readText`/`readBytes` 同一语义）；本地确实存在则把**首块 + 余下块**原样流式转发（`yield first.value; yield* gen`，并在 `finally` 里 `gen.return()` 防早退泄漏）。非 not-found 错误（如 `EACCES`）原样抛出、不误走远端。本地文件存在路径零行为变化。
+
+**测试**：`tests/fs-read-bridge.test.mjs` 新增 **C7 段 11 条**（按报告者的建议用「首次迭代才抛 `FS_NOT_FOUND` 的 async 生成器」fake）：A 远端回退成功、真正走 `readWhole`、生成器只探测一次；`无镜像` 时迭代阶段抛回本地原始错误且不告警；`EACCES` 原样抛出且不触远端；本地存在/空文件零回归且不触远端。修复前 C7b/C7c 红灯、修复后全绿。全量 **62 文件 / 3350 断言 / 0 失败**。
+
 ## [2.4.68] — 2026-12-31
 
 ### 修复：`remote_ssh_diff` 的 `direction` 参数在 `syncOptsFrom` 里被丢弃，`remote-only` / `both` 静默退化成 `mirror-only`（issue #56 复测）

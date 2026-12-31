@@ -470,6 +470,88 @@ console.log('C · installFsReadBridge（假 fs 服务）')
     check(e6 && e6.code === 'FS_NOT_FOUND', '合成 target + 无镜像 → FS_NOT_FOUND（不把内部码 NO_MIRROR 泄给消费者）')
     check(!/不在已注册的远程工作区镜像里/.test(String(e6 && e6.message)), '对外错误文案不再泄露内部「无镜像」措辞')
   }
+
+  // C7 · issue #57：真实 fs-local 的 streamText 是 async 生成器 —— 本地文件检查（FS_NOT_FOUND）
+  // 发生在**首次迭代**而不是调用时。旧实现的 try/catch 只包住了调用，错误在迭代阶段逃逸，
+  // 导致 AGENTS.md 指令加载器把「远端有、本地镜像没有」的规则文件判成 unavailable。
+  {
+    /** 模拟真实 dsh-fs-local：返回 async 生成器，首次 next() 才按条件抛错。 */
+    function genFs(gate) {
+      const { svc, calls } = fakeFs({ local: {} })
+      svc.streamText = (t) => (async function* () {
+        calls.push(['streamText', t])
+        gate(t)
+        yield 'LOCAL-CHUNK'
+      })()
+      return { svc, calls }
+    }
+    const REMOTE_AGENTS = 'D:\\mirror\\w1\\AGENTS.md'
+    const target = { targetKey: REMOTE_AGENTS, displayPath: REMOTE_AGENTS }
+
+    // C7a/b：首次迭代抛 FS_NOT_FOUND → 必须回退远端文本流（与 stat 的远端兜底一致）
+    {
+      const { svc, calls } = genFs(() => { const e = new Error('ENOENT: no such file or directory'); e.code = 'FS_NOT_FOUND'; throw e })
+      const reader = fakeReader({ [REMOTE_AGENTS]: { text: 'REMOTE-AGENTS-RULES', size: 19 } })
+      api.installFsReadBridge(svc, { reader })
+      const st = await svc.stat(target)
+      check(st && st.type === 'file' && /^remote:/.test(st.version), 'C7a stat 走远端拿到元数据（这一步原本就正常）')
+      const chunks = []
+      let iterErr = null
+      try {
+        for await (const c of await svc.streamText(target)) chunks.push(c)
+      } catch (e) { iterErr = e }
+      check(!iterErr && chunks.join('') === 'REMOTE-AGENTS-RULES',
+        'C7b streamText 首次迭代抛 FS_NOT_FOUND → 回退远端文本流（issue #57；旧实现迭代阶段把 FS_NOT_FOUND 抛给调用方）')
+      check(reader.seen.some((s) => s[0] === 'readWhole' && s[1] === REMOTE_AGENTS), 'C7c 真正走了远端整读（readWhole）')
+      check(calls.filter((c) => c[0] === 'streamText').length === 1, 'C7d 本地生成器只被探测一次（不重复计时/读取）')
+    }
+
+    // C7e：远端也没有 → 迭代阶段抛回本地原始错误（FS_NOT_FOUND，skill/指令加载器认这个码），且不打告警
+    {
+      const { svc } = genFs(() => { const e = new Error('ENOENT: local missing'); e.code = 'FS_NOT_FOUND'; throw e })
+      const warns = []
+      api.installFsReadBridge(svc, { reader: fakeReader({}, { mode: () => 'no-mirror' }), log: { warn: (m) => warns.push(m) } })
+      let caught = null
+      try {
+        for await (const c of await svc.streamText(target)) void c
+      } catch (e) { caught = e }
+      check(caught && caught.code === 'FS_NOT_FOUND' && caught.message === 'ENOENT: local missing',
+        'C7e 本地缺失且无镜像 → 迭代时抛回本地原始 not-found（不把 NO_MIRROR 泄给消费者）')
+      check(warns.length === 0, 'C7f 无镜像属于正常情况 → 不打警告')
+    }
+
+    // C7g：非 not-found 的本地错误（权限等）必须原样抛出，不能被当作缺失去回退远端
+    {
+      const { svc } = genFs(() => { const e = new Error('EACCES: permission denied'); e.code = 'EACCES'; throw e })
+      const reader = fakeReader({ [REMOTE_AGENTS]: { text: 'REMOTE-AGENTS-RULES', size: 19 } })
+      api.installFsReadBridge(svc, { reader })
+      let caught = null
+      try {
+        for await (const c of await svc.streamText(target)) void c
+      } catch (e) { caught = e }
+      check(caught && caught.code === 'EACCES', 'C7g 非 not-found 的本地错误原样抛出（不误走远端兜底）')
+      check(!reader.seen.some((s) => s[0] === 'readWhole'), 'C7h 非 not-found 错误时未触发远端读取')
+    }
+
+    // C7i/j：本地文件确实存在 → 首块 + 剩余块原样流式返回，零回归、不触远端
+    {
+      const { svc } = genFs(() => {})
+      const reader = fakeReader({ [REMOTE_AGENTS]: { text: 'REMOTE-AGENTS-RULES', size: 19 } })
+      api.installFsReadBridge(svc, { reader })
+      const chunks = []
+      for await (const c of await svc.streamText(target)) chunks.push(c)
+      check(chunks.join('') === 'LOCAL-CHUNK', 'C7i 本地存在 → 首块 + 后续块完整流式返回（零回归）')
+      check(!reader.seen.some((s) => s[0] === 'readWhole'), 'C7j 本地存在时不访问远端')
+
+      // 本地空文件（首次 next() 即 done）→ 空流，同样不触远端
+      const { svc: svcE, calls: callsE } = fakeFs({ local: {} })
+      svcE.streamText = (t) => (async function* () { callsE.push(['streamText', t]) })()
+      api.installFsReadBridge(svcE, { reader: fakeReader({ [REMOTE_AGENTS]: { text: 'X', size: 1 } }) })
+      const empty = []
+      for await (const c of await svcE.streamText(target)) empty.push(c)
+      check(empty.length === 0, 'C7k 本地空文件 → 空流（不误判为缺失、不触远端）')
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
