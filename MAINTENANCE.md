@@ -3,6 +3,31 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.67 发布实据（2026-12-31，issue #56 复测：`remote_ssh_diff` 的 `tar -tf` 拿目录当归档 + runner 参数错位）
+
+**来源**：`siegluo` 在 2.4.66 复测（12-30 15:58Z）：#56 其余三项修复全部确认通过（远端独有 edit、delete mtime 清理、direction schema），但 `remote_ssh_diff` 仍失败，直接指出 `tar -tf '<目录>'` 在 bsdtar 下必错，并诚实标注「GNU tar 没实测是推断」「你们测试是不是 mock runner」。
+
+**本方双重实测确认**：同一份目录分别喂给 Windows bsdtar 3.8.9（`tar.exe -tf <dir>`）→ **exit 1 `Error reading`**；WSL GNU tar 1.35 → **exit 2 `Cannot read: Is a directory`**。报告者的推断完全成立。再查代码还发现第二层叠加：`remoteMirrorOnlyDiff` 把 `sshArgv().argv` 传给 `diffRunner`，后者当远端命令字符串传给 `runRemote`（内部又 `sshArgv` 一次）→ 远端实际执行的是逗号串 `'ssh,-o,…'`，stderr 全丢，只回「未知错误」。
+
+**为什么 2.4.65 / 2.4.66 全量都绿却漏了它**：`remote-diff.test.mjs` 的 mock runner 断言 `/tar -tf '\/remote\/proj'/` 匹配命令字符串 —— **测试把错误命令钉成了预期，从未跑过真 tar**。`2.4.66` 的 F 段新增的真跑测试也正是先抓了「`exclude` 对显式 `paths` 成员不过滤」这个我们测试期望自身的错误（与 `remote_ssh_sync` README 早就写明的 tar 固有规则一致），证明**真跑比形状断言多抓一整类错误**。
+
+**修法**：① 新函数 `buildRemoteListFilesCommand(dir, scope, excludes)` 生成 `e=$(mktemp) || exit 1; { tar -cf - -C <dir> <excludes> <scope> 2>"$e"; } | tar -tf -; if [ -s "$e" ]; then cat "$e" >&2; rm -f "$e"; exit 1; fi; rm -f "$e"` —— 纯 POSIX（不依赖 `PIPESTATUS`），左侧任何报错（目录不存在等）都返回非零退出，绝不会被右侧空输入吞成「空目录」；`shellQuotePath` 保留 `~` 展开。② `remoteMirrorOnlyDiff` 的 runner 第 2 参改为命令字符串，失败取 `stderr || error` 前 3 行（≤300 字）。③ 测试新增 F 段真跑 WSL GNU tar（含旧命令必失败的负向控制与目录不存在非零退出）；同步更新 `remote-diff` 的 A5/B4 形状断言与 runnerOf 参数。全量 **62 文件 / 3335 断言 / 0 失败**（37.4 s，BSdtar 下）。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `29cf35e`（7 文件 +90/−12） |
+| npm tarball | shasum `ff6724f5fbee8823dbb4cb8012088e7b62fdba66`（回下载 sha1 == shasum）；版本级 URL 200；`dist-tags.latest=2.4.67`；解包 `lib/index.js` SHA256 `a82d3eab…` == 仓库 |
+| tag / Release | `v2.4.67`（annotated，指向 `29cf35e`），`releases/latest` = `v2.4.67` |
+| CI | `tests` run **52877313061 success**（head `29cf35e`） |
+| 回帖 | issue #56 `issuecomment-8240439747`（保持 open 请报告者在 macOS bsdtar 3.5.3 上复测） |
+
+**这次的经验（强烈值得后续记住）**：
+1. **涉及远端命令字符串的测试，必须有「真 shell + 真工具」跑一遍**（本机 WSL 或 bash 都行）：只断言命令字符串形状，永远抓不到「参数语义写错」（`-f` 接目录）和「argv 被二次包装」这两类错。
+2. **runner 抽象参数对齐**：本仓 runner 约定是 `(profile, cmdString, stdinData, maxBytes, …)`（与 `runPooled`/`runRemote` 一致）；只有直接喂 `subprocess.spawn` 的地方才吃 `argv`。跨层传递时传「命令字符串」不要传 `sshArgv` 产物。
+3. **管道失败检测**：`A | B` 的退出码是 B 的。B 是 `tar -tf -` 时，A 失败会静默产出空列表（→ 差异工具把远端判为空！）——用 stderr 临时文件非空检查兜住，比依赖 `set -o pipefail`（POSIX sh 不一定有）更稳。
+
+**遗留**：等报告者 macOS bsdtar 3.5.3 复测 `direction: both`；`hengzhi-review.html` 来路未明（报告者确认那段期间只有 bash 与模型文件工具，排除侧栏保存，继续留观）。
+
 ### 2.4.66 发布实据（2026-12-30，issue #56 补充观察：远端独有文件 edit 必败 / mtime 残留 / 差异方向）
 
 **来源**：#56 报告者 `siegluo` 的补充观察（2.4.65 轮承诺单独跟踪），用户指令「立即修复 bug」驱动。2.4.65 由当晚 21:00 例行计划任务发布（本会话后来经跨会话消息确认并核实状态文件一致）。
