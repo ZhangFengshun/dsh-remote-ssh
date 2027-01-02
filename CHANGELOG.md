@@ -2,6 +2,23 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.71] — 2027-01-02
+
+### 优化：不装 `dsh-better-sidebar` 时的内置「文件」页签 —— 头部显示远端路径、观感向 better-sidebar 靠拢；插件页显示简称「远程 SSH」
+
+**背景**：2.4.70 让 DSH 0.4 内置「文件」页签（`dsh-client-ui-sidebar-files`）能列出 / 预览 / 搜索远程工作区后，用户对比 better-sidebar 反馈：① 页签头部路径仍显示本地镜像路径（`C:\Users\<用户>\.dsh\remote-workspaces\<id>`），看不出是远端；② 观感比 better-sidebar 朴素（没有「搜索文件」输入框、文件夹图标是灰色、行距紧）。另：插件管理页把插件名显示为完整 npm 包名 `@zhangfengshun/dsh-remote-ssh` 加一长串英文描述，希望名字简单些。
+
+**修法（全部在客户端渲染层 `lib/client.js` + 插件元数据；不改会话 cwd / 壳层投影，本地工作区零影响）**：
+- **远端路径标签**：内置文件页头部 PathLabel（`[data-path-label]`；真实 DOM 里 FilesBody 写的是 JSX 布尔属性 `data-files-path` → React 渲染成字符串 `"true"`，路径只在 `title` 属性里 —— 沙盒真机实测踩到的细节）命中远程工作区镜像映射（`listWorkspaces` + `listProfiles`，按最长前缀、Windows 大小写不敏感）时：目录段换成 `user@host:/远端/目录/`、名称段换成远端 basename（CSS 加粗）、`title` 换成完整远端路径 + 本地化说明（悬停可见）；同时记录 `data-rssh-remote-for` / `data-rssh-display` 与此前本地原文（`data-rssh-orig-*`），映射失效（工作区被删）时还原原文并摘标。只改文本节点与属性、不增删 React 管理的节点；每个标签挂 scoped MutationObserver（childList/characterData/title/data-files-path）+ 1s 幂等复检自愈 React 重渲染与切换工作区。
+- **远程徽标与文件树观感**：按 `data-files-root` / 头部 PathLabel 给远程页面与导航器打 `data-rssh-remote-files="1"`，CSS 只对远程工作区生效：PathLabel 前加「远程」/「REMOTE」徽标（文案走 i18n，配色用主题 `--dsw-alias-state-warn-*` token，不写死颜色）、文件夹图标暖橙色（`--dsw-alias-state-warn-primary`）、行内边距 5px→6px / 图标间距 7px、目录行字重 500。
+- **搜索框自动展开**：打开远程工作区的内置「文件」页时自动点一次搜索切换按钮（模仿 better-sidebar 的常驻「按文件名搜索…」框，且直接聚焦可输入）；捕获阶段检测到用户亲手收起（点击切换时输入框还在）就记 `closed`、之后不再自动展开；`opening` 1.2s 内不重复点、最多尝试 3 次后放弃。
+- **插件显示名简化**：新增 `locale/zh.json`（`meta.title` = 「远程 SSH」）与 `locale/en.json`（「Remote SSH」）+ 各一句话简介，`package.json` 暴露 `./locale/*.json` 并把 `locale` 加进 `files` —— 这是 DSH `readPluginMeta`（`dsh-app-boot/package-meta.ts`）的约定：解析 `<包>/locale/en.json`，再扫同目录 `*.json` 的 `meta.title` / `meta.description`，缺省才回落 npm 包名 / `package.json` description。`package.json` 的 `description` 同步精简（兜底）。插件管理页现在显示「远程 SSH」/「Remote SSH」与中文/英文短简介。
+- **兼容性**：本地工作区（不命中镜像映射）不打标记、不改文本、不展开搜索框；旧版 DSH 没有 PathLabel / `[data-files-page]` 时全部空转；只有内置文件页签（无 better-sidebar 时）才受影响。
+
+**测试**：新增 `tests/builtin-files-remote-label.test.mjs`（**94 条**：映射构建/排序/大小写/前缀防误命中、根 / 子孙 / 单 span / 无 hostLabel / 本地标签、真实 DOM `data-files-path="true"` 细节、React 还原自愈 / 换路径 / 映射清空还原 / 语言切换、页面与导航器打标、搜索框自动展开与用户收起 / 重试上限、本地工作区零影响、预览导航器、多面板独立、CSS / 词典 / 接线静态断言）；新增 `tests/plugin-display-meta.test.mjs`（**23 条**：locale 文件符合 readPluginMeta 规则、简称与简介长度、`exports` / `files`、Node 自引用解析 `@zhangfengshun/dsh-remote-ssh/locale/*.json`）。`tests/tree-root-label.test.mjs` 的 1s 定时器断言允许新增 `recheckRemoteFiles()`。全量 **65 文件 / 3594 断言 / 0 失败**。
+
+**沙盒真机（不装 dsh-better-sidebar，`dsh@0.4.0-rc.2` + `dsh-web-app@0.4.0-rc.2` + 本插件 2.4.71 tgz）**：建 1 个远程工作区（镜像 + 原生注册；沙盒无 sshd，文件树停在「正在读取…」属预期）后用无头 Chrome CDP 打开右侧「文件」页：页面与导航器均 `data-rssh-remote-files="1"`；头部 PathLabel 文本 `zhang@example.invalid:/data/home/zhang/RSI_RANS`（名称段字重 600）、`::before` 内容「远程」色 `rgb(221, 134, 41)`；搜索输入框自动出现（placeholder「搜索文件」）；合成行探针（真实 DOM 结构）量到文件夹 svg 色 `rgb(245, 158, 11)`、行 padding `6px 10px`、gap `7px`、字重 500；插件管理页列表与详情显示「远程 SSH」+ 中文简介（标题不再出现长包名，`包名` 字段保留技术标识）；0 未捕获异常 / 0 console error / 0 log error。沙盒进程与目录已清理。
+
 ## [2.4.70] — 2027-01-02
 
 ### 新增：不装 `dsh-better-sidebar` 时，DSH 0.4 内置「文件」页签（`dsh-client-ui-sidebar-files` + `dsh-api-workspace-files`）也能浏览 / 预览 / 搜索远程工作区

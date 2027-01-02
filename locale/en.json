@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote SSH",
+    "description": "Open a directory on a remote server or supercomputer over SSH as a DSH workspace: file tree, preview, search, editing and terminal go straight to the remote."
+  }
+}

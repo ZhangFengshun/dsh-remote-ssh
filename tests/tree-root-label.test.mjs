@@ -164,7 +164,7 @@ console.log('场景 7 · 接线检查（同步替换 + 1s 复检 + 轮询刷新�
 {
   check(/if \(node && node\.nodeType === 1 && node\.isConnected\) \{\s*\n\s*checkCellIn\(node\);\s*\n[\s\S]{0,200}applyRootLabelsIn\(node\);/.test(src),
     'MutationObserver 回调内同步调用 applyRootLabelsIn(node)（绘制前替换，不闪镜像 ID）')
-  check(/setInterval\(function \(\) \{ recheckWatched\(\); recheckRootLabels\(\); \}, 1000\)/.test(src),
+  check(/setInterval\(function \(\) \{ recheckWatched\(\); recheckRootLabels\(\);(?: recheckRemoteFiles\(\);)? \}, 1000\)/.test(src),
     '1s 定时器同时复检树根标签')
   check(/refreshRootLabels\(r\.workspaces\)/.test(src), 'refreshRemoteTitles 内重建映射（并 30s 轮询）')
   check(/applyRootLabelsIn\(document\.body\)/.test(src), '有无根场景的全量补扫')

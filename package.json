@@ -1,7 +1,7 @@
 {
   "name": "@zhangfengshun/dsh-remote-ssh",
-  "version": "2.4.70",
-  "description": "DSH web plugin: VSCode Remote-SSH-like remote development (SSH to supercomputers/servers, remote workspace, file explorer, integrated terminal), integrated with dsh-better-sidebar and DSH settings.",
+  "version": "2.4.71",
+  "description": "Open a directory on a remote server or supercomputer over SSH as a DSH workspace: file tree, preview, search, editing and terminal go straight to the remote.",
   "keywords": [
     "dsh",
     "deepseek-harness",
@@ -35,6 +35,7 @@
     "./client": {
       "default": "./lib/client.js"
     },
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "dsh": {
@@ -67,6 +68,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "locale",
     "cordis.patch.yml",
     "README.md",
     "README_EN.md",
