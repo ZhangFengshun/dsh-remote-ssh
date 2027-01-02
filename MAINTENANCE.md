@@ -3,6 +3,35 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.4.70 发布实据（2027-01-02，用户本地反馈：无 `dsh-better-sidebar` 时内置文件页签只显示本地镜像 README）
+
+**来源**：用户本地 DSH Desktop（0.4.0-rc.2）截图：侧边栏「文件」页签根目录只剩占位 `README.md`（其实看到的是本地镜像目录 `%USERPROFILE%\.dsh\remote-workspaces\<id>`），看不到远程文件。用户随后装了 `dsh-better-sidebar` 恢复显示，并要求「**没有 dsh-better-sidebar 时也支持 DSH 内置的 `dsh-client-ui-sidebar-files` + `dsh-api-workspace-files`**」。
+
+**根因**：DSH 0.4 内置文件页签不经过本插件拦截的 `/sidebar/api/fs.*` HTTP 路由，而是走 Typert RPC `workspaceFiles.list/stat/read/readBytes/search/changes` → 宿主 `WorkspaceFiles` 服务（`dsh-api-workspace-files`）。其 `list` 经 `withHostAccess(host, run)` 直接拿 `this.ctx.fs`（已被读桥包装、**本地优先**）：镜像根在本地存在 → `lstat`/`listDir(镜像根)` 命中本地占位目录（只有 README.md），根本不走远端。`stat`/`read` 对本地镜像里存在但被 Git 截断或占位的文件也会读错。better-sidebar 走 HTTP 路由被 `webServer` 转发远端，所以装了它一切正常。
+
+**为什么不动 `ctx.fs`**：读桥的「本地优先」是 agent `read/write/edit`（版本乐观锁 `remote:` vs 本地 `dev:ino:…`）、`bash` 本地产物可见性等契约的基石；把它改成「镜像路径一律走远端」会波及所有既有用户。且上游 `WorkspaceFiles` 只调用 `fs` 的稳定端口（`resolve/processPath/lstat/stat/listDir/streamText/readBytes/readByteRange`），在服务层包一层就能覆盖内置页签全部读写。
+
+**修法**：
+- 新增 `installWorkspaceFilesBridge(svc, hooks)`（在 `lib/index.js`，与读桥并列）：从 `ctx.inject(["fs"], …)` 内嵌 `sctx.inject(["workspaceFiles"], …)` 注入，服务后到时也能挂上（真实 Cordis 4.3.0 实测）；只写服务实例的**自有属性** `withHostAccess` 与 `search`（Cordis traceable 网关按 `Reflect.get(服务实例, 实现名)` 动态解析，自有属性可命中），卸载时按安装前「是否自有属性」还原或 `delete`。上游 `origFs` 原样保留，非镜像路径逐方法委托。
+- `patchedWithHostAccess(host, run)`：仅 `host.kind === "local"` 时改传 `viewFs`。`viewFs` 对「落在本地镜像映射内」的路径走 `makeMirrorFsReader`（新增 `statFollow`，`buildRemoteEntryCommand(..., follow)`——POSIX/Windows 两条 follow 探测脚本都加了 follow 参数，且 `findMirrorRoot` 现在也认镜像根自身）：`lstat` 保留链接类型、`stat` 跟随链接（坏链接 → absent，与 `dsh-fs-local` 语义一致）、`listDir` 映射 `{name,type,size,version:"remote:…"}` 且子 target 由 `absOfPath(entry.name, abs)` 合成、`streamText` 256KiB 分块 `readRange` + 流式 UTF-8 解码、`readBytes` 2MiB 分块并保留 `FS_TOO_LARGE`、`readByteRange` 直透窗口。
+- `patchedSearch`：先过权限护栏（`hostId` 为空、绝对路径、落在 `scope.roots` 本地根内且 `resolveMirror` 命中才接管，其余全委托原方法）；空白 query → `gateway/bad-request`；远端用新增 `remoteTypedSearch`（`find -printf`/Windows 脚本输出 `型\t相对路径` 帧，`remoteGlob` 新增 `opts.typed`，缓存/TTL/浅层零命中同步深挖与 `remoteSearch` 同预算）→ `buildSearchAnswer` 补祖先目录、过滤排除名单与隐藏项、按深度+路径排序、`maxResults` 截断并给出 `incomplete`。错误全部造结构型 RemoteError（`isDSHRemoteError:true`）。
+- **顺带修复**：读桥 `patched.listDir` 里 `absOfPath(abs, entry.name)` 参数颠倒（签名是 `(path, cwd)`），子项 target 一直指回父目录；新桥用正确顺序。
+- **边界（写进 README 已知限制）**：`changes` 不接管（内置页签不会实时刷新外部变化，重开/手动刷新即可）；`search` 按文件名 `find`，不应用 `.gitignore`、照旧剪噪声目录（`respectGitignore` 不生效，`includeHidden` 与排除名单生效）；本地工作区与未装/旧版 DSH 走原生路径零变化（无 `workspaceFiles` 服务时注入回调不触发）。
+
+**测试**：新增 `tests/workspace-files-bridge.test.mjs` **127 条**（A follow 探测命令 POSIX+Windows；B `statFollow`；C `installWorkspaceFilesBridge` 全部方法含 256KiB UTF-8 跨块边界、2MiB+16 分块、上限 `FS_TOO_LARGE`、线性惰性读、上游 `list/read` 形状模拟、search 护栏/排序/排除/截断/错误码/abort、自有属性还原；D 接线静态断言；E `remoteTypedSearch` 转义/缓存/深挖/失效）。同步更新 4 个既有静态守卫（`fs-read-bridge`、`fs-search-contract`、`windows-remote-followup`、`windows-remote` 计数 34→35）。全量 **63 文件 / 3477 断言 / 0 失败**。
+
+**沙盒真机**：隔离 `DSH_HOME` + 一次性 profile，栈 `@deepseek-ai/dsh@0.4.0-rc.2` + `dsh-web-app@0.4.0-rc.2` + 本插件 2.4.70 tgz，**故意不装 `dsh-better-sidebar`**（profile bundles `[dsh-base, dsh-web-app, @zhangfengshun/dsh-remote-ssh]`）：`/remote-ssh/api/listProfiles`、`/sidebar/api/fs.tree` 200，token 交换 303，无头 Chrome CDP 首屏 `DeepSeek Harness`、`hasFailedPlugins:false`、0 未捕获异常 / 0 console error / 0 log error，宿主日志无插件告警；安装版 `lib/index.js` SHA256 与仓库一致。另用沙盒 `cli/` 里 npm 扁平安装的真实 `cordis@4.3.0` + 真实 `WorkspaceFiles`（`dsh-api-workspace-files`）+ 真实 `remoteErrorOf` 起集成 harness **28/28**：镜像根 `list` 列远端条目（无占位 README）、子目录 `path` 相对、链接目录跟随、越界/不存在围栏、`stat/read` 分页/`eof`/`readBytes`/`readByteRange`/`baseFile`、`search` 答案能被真实 `remoteErrorOf` 识别、本地工作区 0 次远端命令、卸载恢复原方法。嵌套 `ctx.inject` 在服务后注册时也能触发的行为经真实 Cordis 验证。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `32b7c13`（10 文件 +1431/−56，含新测试 734 行） |
+| npm tarball | shasum `b8a7abbb83ca75620b0f631effcce93636e3bcd9`（回下载 sha1 == shasum）；版本级 URL 200（`@scope%2fname` 编码路径）；`dist-tags.latest=2.4.70`；解包 `lib/index.js` SHA256 `f8ce2a0a…`、`lib/client.js` `f759099c…`（未变）与仓库逐字节一致 |
+| tag / Release | `v2.4.70`（annotated，指向 `32b7c13`），`releases/latest` = `v2.4.70`；tag 与 main 已推送 |
+| CI | `tests` run **53247996442 success**（head `32b7c13`） |
+| 回帖 | 无（用户本地反馈，非 GitHub issue） |
+
+**这次的经验**：DSH 同一份 `ctx.fs` 会有多条并行消费通道——HTTP 路由（better-sidebar，靠 `webServer` 拦截）与 Typert RPC 服务（DSH 内置插件，直接调 `ctx.get("workspaceFiles")`）。给新 UI 做远程适配时，要沿内置包的**真实调用链**读到宿主服务层（有真实 Cordis + 真实服务类的 harness 才测得出「网关能否命中服务实例自有属性补丁」「嵌套 inject 能否等后到服务」），并坚持**在服务层打补丁、不动底层 fs 契约**，这样向后兼容范围可控、卸载可完全还原。
+
 ### 2.4.69 发布实据（2026-12-31，issue #57：`streamText` 首次迭代 `FS_NOT_FOUND` 逃逸 → 远程 `AGENTS.md` 未注入）
 
 **来源**：`HaoZhang16` 的报告（DSH 0.4.0-rc.1 + 2.4.63、0.4.0-rc.2 + 2.4.68 均可复现）：远程工作区项目根 `AGENTS.md` 未自动注入模型上下文（本地全局 `~/.dsh/AGENTS.md` 正常）。报告自带根因、复现方式与测试盲区，精准到行号。
