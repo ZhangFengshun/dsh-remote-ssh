@@ -354,8 +354,8 @@ console.log('\nC. 真实函数 + 假 runner')
 // ───────────────────────── D. 接线与文档 ─────────────────────────
 console.log('\nD. 接线与文档')
 const winCalls = (src.match(/isWinRemote\(/g) || []).length
-  check(winCalls === 34 && grab(src, 'async function transferFile').includes('isWinRemote(profile)'),
-    'D1 isWinRemote( 出现 34 次（定义 1 + 命令点 26 + 补漏 6 + 单文件传输 1），实际 ' + winCalls)
+  check(winCalls === 35 && grab(src, 'async function transferFile').includes('isWinRemote(profile)'),
+    'D1 isWinRemote( 出现 35 次（定义 1 + 命令点 26 + 补漏 6 + 单文件传输 1 + 2.4.70 typed search 1），实际 ' + winCalls)
 {
   const rp = grab(src, 'async function remoteReadFile')
   check(rp.includes('buildStatCommand(path, win)') && rp.includes('buildReadCommand(path, isRaw, win)') && rp.includes('buildReadCommand(path, false, win)'),

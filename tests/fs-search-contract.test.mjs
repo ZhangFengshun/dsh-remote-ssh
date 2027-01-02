@@ -100,7 +100,7 @@ console.log('C · 接线与文档')
   check(/toPosixRelative\(sessionCwd, e\.path\)/.test(localBranch), '本地分支：matches 用 toPosixRelative(sessionCwd, …)')
   check(/fsSearchResult\(entries\.map/.test(localBranch), '本地分支：经 fsSearchResult 产出')
 
-  check(/const fmt = opts\.relative \? "%P" : "%p";/.test(src), 'remoteGlob：relative 时用 %P，默认仍 %p（glob 工具行为不变）')
+  check(/const fmt = opts\.typed \? "%y\\\\t%P" : \(opts\.relative \? "%P" : "%p"\);/.test(src), 'remoteGlob：relative 时用 %P，默认仍 %p（glob 工具行为不变）；typed（2.4.70）用 %y\\t%P')
   check(/-printf '" \+ fmt \+ "\\\\n'/.test(src), 'remoteGlob：printf 格式已参数化')
   check(!/result = \{ entries: \(r\.files \|\| \[\]\)\.map/.test(src), '不再有只返回 entries 的旧远程分支')
 

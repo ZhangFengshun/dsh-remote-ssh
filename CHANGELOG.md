@@ -2,6 +2,23 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.4.70] — 2027-01-02
+
+### 新增：不装 `dsh-better-sidebar` 时，DSH 0.4 内置「文件」页签（`dsh-client-ui-sidebar-files` + `dsh-api-workspace-files`）也能浏览 / 预览 / 搜索远程工作区
+
+**现象**：用户反馈远程工作区里侧边栏「文件」页签又只显示本地镜像（根路径是 `~/.dsh/remote-workspaces/<id>`，里面只有占位 `README.md`）；装回 `dsh-better-sidebar` 后恢复。查明 **DSH 0.4 自带的内置文件页签走 Typert RPC `workspaceFiles.list/stat/read/readBytes/search/changes`（宿主服务 `dsh-api-workspace-files`），不经过 better-sidebar 的 `/sidebar/api/fs.*` HTTP 路由** —— 那套 exact 路由拦截够不着它。宿主 `WorkspaceFiles` 对本地 host 用 `this.ctx.fs`，而读桥（#29）是**本地优先**：远程工作区的镜像目录本地存在，于是 `list(镜像根)` 命中本地镜像 → 只列出占位 `README.md`（装了 better-sidebar 时文件树走被拦截的 HTTP 路由、始终远端列举，所以正常）。
+
+**修法（不动 `ctx.fs` 的本地优先契约，只包 `workspaceFiles` 服务）**：
+- 新增 `installWorkspaceFilesBridge`：包装服务实例的 `withHostAccess(host, run)` —— 本地 host 时给上游传一个**远端视图 fs**（`resolve / processPath / stat / lstat / streamText / readBytes / readByteRange / listDir`）。上游的 `list / stat / read / readBytes` 仍由原实现完成（`cutPage` 分页、字节上限、NUL 检查、`workspacePath` 计算、沙箱围栏、错误码映射全是上游代码）；视图只对**远程工作区镜像路径**改走远端（`resolveRemoteMirror`：设置里登记的 workspaces 优先、`.remote-ssh.json` 兜底），非镜像 / 本地路径原样委托 `ctx.fs`（本地工作区、旧版 DSH 零回归）。修改落在服务实例自身属性（Cordis 的 `Reflect.get` / 网关动态方法查找能看到补丁），卸载时恢复。
+- 视图实现：`stat` 跟随符号链接（新增 `buildRemoteEntryCommand(..., follow)` / `winEntryScript(..., follow)` / `reader.statFollow`，POSIX + Windows）；`streamText` 按 256 KiB 惰性分块读 + streaming TextDecoder（大文本只取首页所需窗口、跨块多字节字符解码正确）；`readBytes` 2 MiB 分块拼接并保留 `FS_TOO_LARGE` 语义；`readByteRange` 单窗口。错误用协议的结构型 `RemoteError`（`isDSHRemoteError: true` + `code` + `details`），不新增依赖。
+- `search` 单独包装：上游在本地跑 rg（cwd = 镜像路径）搜不到远端 → 远程镜像路径用新增的 `remoteTypedSearch`（`find -printf '%y\t%P'` 带类型，浅层优先 / 零命中同步深挖 / 有命中后台预热 / 30s 缓存，与 `remoteSearch` 同策略；查询里的 glob 元字符按字面转义），返回 `{matches:[{path,type}], truncated, incomplete}`（含祖先目录推断、排除名单、`includeHidden` 过滤、深度优先排序、按 `search.maxResults` 封顶）。权限护栏：location 必须落在本会话授权的本地根之下且属于远程镜像，否则交回原实现（由它报 `outside-workspace` 等）。`changes` 不包：走 `ctx.fs` 读桥（镜像根本地 watch；远端独有目录合成 target → noop watch），不报错。
+- 软注入：在 `ctx.inject(["fs"])` 里嵌套 `sctx.inject(["workspaceFiles"])`；DSH 0.1–0.3 没有该服务时回调不触发（完全不受影响）；服务存在但不可包装时打一条 warn。
+- 顺带修复两处底层缺陷：① `findMirrorRoot` 现在也认**镜像根自身**（旧实现从 dirname 起找，对根目录永远返回 null）；② 读桥 `listDir` 子项 target 的 `absOfPath(abs, entry.name)` 参数写反（签名是 `absOfPath(path, cwd)`），远端子项 target 的 displayPath 一直指回父目录，现为 `absOfPath(entry.name, abs)`。
+
+**测试**：新增 `tests/workspace-files-bridge.test.mjs`（**127 条**）：follow 探测命令（POSIX + Windows）、`makeMirrorFsReader.statFollow`、视图全部方法（256 KiB 边界 UTF-8 跨块解码、>2 MiB 分块拼接、越界窗口、错误码）、按上游形状模拟的 list / read（`workspacePath`、链接目录、not-found / not-regular-file）、search 拦截（过滤 / 排序 / 封顶 / 权限护栏 / exec-host 委托 / 结构型 RemoteError）、恢复语义（含原本自有属性）与本地工作区零回归（全程 0 远端命令）、接线静态断言、远程带类型搜索 14 条。既有静态守卫测试同步更新（`buildRemoteEntryCommand` 第三参、`isWinRemote` 计数、`remoteGlob` 格式三元式、接线断言）。全量 **63 文件 / 3477 断言 / 0 失败**。
+
+**沙盒验证（不装 dsh-better-sidebar）**：独立临时 `DSH_HOME` + 一次性 profile，栈 = `@deepseek-ai/dsh@0.4.0-rc.2` + `dsh-web-app@0.4.0-rc.2` + 本插件 tgz（**无** `dsh-better-sidebar`）：web 启动正常、`/remote-ssh/api/listProfiles` 200、无头 Chrome CDP 冒烟 0 未捕获异常 / 0 console error / 0 log error、无 `Failed to load plugins`、无插件 warn；另在沙盒内用**真实** `@deepseek-ai/dsh-api-workspace-files` 服务类 + 真实 Cordis 4.3.0 + 真实 `@deepseek-ai/dsh-typert-protocol`（`remoteErrorOf`）跑集成脚本 **28 条全过**（真实 `list / stat / read / readBytes / search / withHostAccess` 经本插件桥：镜像根列远端条目、分页、`baseFile` 相对路径、search 答案、围栏与错误、本地工作区 0 远端命令、恢复；并验证嵌套 `ctx.inject` 在服务后到时触发）。
+
 ## [2.4.69] — 2026-12-31
 
 ### 修复：远程工作区的 `AGENTS.md` 等指令文件未被注入 —— `streamText` 首次迭代的 `FS_NOT_FOUND` 逃逸（issue #57）

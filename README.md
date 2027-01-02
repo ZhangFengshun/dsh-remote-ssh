@@ -39,19 +39,19 @@
 | 项 | 要求 |
 | --- | --- |
 | DSH | ≥ 0.1.5-rc.1，**含 0.2.0-rc.1**（最新官方线；0.1.2 稳定线请用 v0.18.1 时代的插件版本）。插件声明的 peer 范围显式列出每条已验证版本线，因此新版 harness 的兼容性门（见[安装](#安装)）不会拦住它 |
-| dsh-better-sidebar | ≥ 0.15（本插件依赖其 `/sidebar/api/` 文件 API 与 0.24 的 `open.external`「打开方式」端点；0.23 起文件树改为批量 `fs.trees` 并新增 `fs.mkdir`，**2.4.18 起已适配**）。**可以只装本插件**：2.4.18 起未安装它时不再卡住 web boot（见下方说明），但「文件」页签的远程读写与编辑器页签也随之不可用 |
+| dsh-better-sidebar | ≥ 0.15（本插件依赖其 `/sidebar/api/` 文件 API 与 0.24 的 `open.external`「打开方式」端点；0.23 起文件树改为批量 `fs.trees` 并新增 `fs.mkdir`，**2.4.18 起已适配**）。**可以只装本插件**：2.4.18 起未安装它时不再卡住 web boot（见下方说明）。**DSH 0.4 起**：未安装它时，内核自带的「文件」页签（`dsh-client-ui-sidebar-files` + `dsh-api-workspace-files`）自 **2.4.70** 起也能浏览 / 预览 / 搜索远程工作区；better-sidebar 专属的编辑器页签与 git 面板仍需它 |
 | 本机 SSH 客户端 | Windows：系统自带 OpenSSH（`%SystemRoot%\System32\OpenSSH\ssh.exe`）；Linux/macOS：openssh-client |
 | 远程主机 | 任意标准 sshd（超算 / 服务器 / 跳板机均可） |
 
 **一条命令安装**（无需 token、API Key 或额外配置）：
 
 ```bash
-dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.69
+dsh plugin --profile <name> add @zhangfengshun/dsh-remote-ssh@2.4.70
 ```
 
 安装后**重启 DSH**。`@zhangfengshun/dsh-remote-ssh` 必须在 bundles 列表中排在 `dsh-better-sidebar` **之后**。
 
-> **只装本插件、不装 `dsh-better-sidebar`（或它加载失败）会怎样？** 2.4.18 起可以正常启动：客户端只把内核服务（`slots`/`locale`）声明为硬依赖，better-sidebar 改走**子 fiber 软注入** —— 装了才注册远程文件编辑器页签，没装就静默降级。此时**能用**：设置页「远程连接」（SSH 连接与远程工作区）、模型工具（`remote_ssh_*`）、远程终端集成、`@` 远程文件补全；**不能用**：「文件」页签的远程读写与编辑器页签 —— 那套 `/sidebar/api/fs.*` 通道属于 better-sidebar（内核原生侧边栏走的是它自己的 `/api/*`，本插件不接管）。1.0.0 之前的旧版插件在这里会**永久 pending**，前端直接报 `web boot: 1 entry did not activate` / `pending (waiting for service: betterSidebar)`（issue [#18](https://github.com/ZhangFengshun/dsh-remote-ssh/issues/18)）。另外 better-sidebar 缺席时宿主会打一条 `patch: entry "better-sidebar" not found` 的 warn —— `dsh-app-boot` 对缺席的 patch 目标无条件告警，**属正常，可忽略**。
+> **只装本插件、不装 `dsh-better-sidebar`（或它加载失败）会怎样？** 2.4.18 起可以正常启动：客户端只把内核服务（`slots`/`locale`）声明为硬依赖，better-sidebar 改走**子 fiber 软注入** —— 装了才注册远程文件编辑器页签，没装就静默降级。此时**能用**：设置页「远程连接」（SSH 连接与远程工作区）、模型工具（`remote_ssh_*`）、远程终端集成、`@` 远程文件补全；**DSH 0.4 起**内核自带「文件」页签也**能用** —— **2.4.70 起**本插件软注入接管宿主 `workspaceFiles` 服务（`dsh-api-workspace-files`），远程工作区的列表 / 文本与二进制预览 / 搜索都走远端（`changes` 不接管，远端目录无实时刷新）；**不能用**：better-sidebar 专属的编辑器页签与 git 面板 —— 那套 `/sidebar/api/fs.*` 通道属于 better-sidebar。旧版 DSH（0.1–0.3，没有 `workspaceFiles` 服务）不装 better-sidebar 时「文件」页签的远程读写仍不可用。1.0.0 之前的旧版插件在这里会**永久 pending**，前端直接报 `web boot: 1 entry did not activate` / `pending (waiting for service: betterSidebar)`（issue [#18](https://github.com/ZhangFengshun/dsh-remote-ssh/issues/18)）。另外 better-sidebar 缺席时宿主会打一条 `patch: entry "better-sidebar" not found` 的 warn —— `dsh-app-boot` 对缺席的 patch 目标无条件告警，**属正常，可忽略**。
 
 > **DSH 0.2.0-rc.1 起：装不上 / 插件列表里不出现？** 新版 harness 会按插件自己声明的 **DSH peer 版本范围**判定兼容性，范围覆盖不到当前运行时版本时会**拒绝安装/激活**（提示 `Plugin … is incompatible with dsh <版本>`），并在插件管理器里给你一个「接受风险」的逐版本豁免。2.4.16 起本插件的 peer 范围已显式列出所有已验证版本线（`^0.1.0-rc.6 || ^0.1.5-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1`），**不需要**任何豁免即可安装。若你用的是更早的插件版本，请升级而不是点"接受风险"。（判定是严格 semver：预发布运行时只被"版本线显式列出"的范围覆盖 —— 这也是为什么范围里要逐条列 `0.1.5-rc.1` 这类版本。）
 
@@ -244,7 +244,8 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 | dsh-better-sidebar | **0.20 – 0.24.x**（实测 0.24.1） | ✅ **2.4.18 起适配 9 端点**：0.23+ 的文件树改为**批量 `fs.trees`**（一次请求列举「可见集」，≤64 条）+ 新增 `fs.mkdir`，0.24 的「打开方式」走 `open.external`。此前只注册 `fs.tree` → 新版的列举**绕过拦截**落到 better-sidebar 自己的本地实现，远程项目里看到的就成了**本地镜像目录**；「打开方式」也只会打开本地镜像（见[故障排查](#故障排查)） |
 | dsh-better-sidebar | **0.25.0 – 0.26.1** | ✅ **2.4.28 – 2.4.31 起适配**：git 面板的全部端点（`git.*` 18 项：status / diff / log / stage / commit / checkout / blame / worktrees / pull / push …）改由 exact 路由接管并**在远端执行**（此前未接管 → 远程项目里 git 面板显示的是**本地镜像**那份仓库）；0.25.0 的 `fs.createFile`、0.26.1 的 `fs.readPage`（大文件分页预览）逐个对齐上游语义 |
 | dsh-better-sidebar | **0.28.0 – 0.28.2**（实测 0.28.2） | ✅ **2.4.32 / 2.4.42 起适配**：0.28.0 的派发表从 42 → 43 个方法，唯一新增的 **`git.graph`（提交图分页）** 已接管（含 sha256 快照游标、`graph-stale` 409 / `graph-limit` 400）；**0.28.2 又新增 `git.history`**（提交图分支数超上限时的分页历史兜底）→ **2.4.42 起接管**（前后各取一次「全量 refs + HEAD + shallow」快照算指纹，远端仍是每页 2 次 SSH 往返）。不接管它时，远程工作区里客户端翻历史会读**本地镜像**那份仓库（upstream-drift 2026-11-02 报红的原因）。已接管的 **`git.status`** 补齐 0.28.0 的新形状（`upstream`/`ahead`/`behind`/`detached`/`operation` + 条目级 `staged`/`unstaged` 行数 + 2000 条截断），远端一条脚本一次 SSH 往返取齐。`fs.*` 10 项、`/sidebar/file`、`open.external` 与 0.26.1 **逐字节相同**，无需改动 |
-| dsh-better-sidebar | **未安装 / 加载失败** | ✅ **2.4.18 起可正常启动**（不再阻塞 `web boot`，见[安装](#安装)）：设置页「远程连接」、模型工具、远程终端、`@` 补全照常；⚠️ 「文件」页签的远程读写与编辑器页签不可用（`/sidebar/api/fs.*` 属于 better-sidebar；内核原生侧边栏走自己的 `/api/*`）。宿主会打一条 `patch: entry "better-sidebar" not found` 的 warn，属正常 |
+| DSH 内置文件侧栏 | **0.4.0-rc.1 / 0.4.0-rc.2**（`dsh-client-ui-sidebar-files` + `dsh-api-workspace-files`） | ✅ **2.4.70 起支持远程工作区（无需 dsh-better-sidebar）**：软注入接管宿主 `workspaceFiles` 服务的本地取数视图与 `search` —— 文件树列表、文本分页预览、二进制读取、按文件名搜索均取远端；`changes` 保持原实现（远端目录无实时刷新）；本地工作区与旧版 DSH（无该服务）零影响 |
+| dsh-better-sidebar | **未安装 / 加载失败** | ✅ **2.4.18 起可正常启动**（不再阻塞 `web boot`，见[安装](#安装)）：设置页「远程连接」、模型工具、远程终端、`@` 补全照常；⚠️ better-sidebar 专属的编辑器页签与 git 面板不可用（`/sidebar/api/fs.*` 属于 better-sidebar）。**DSH 0.4 上内置「文件」页签自 2.4.70 起可用**（见上一行）。宿主会打一条 `patch: entry "better-sidebar" not found` 的 warn，属正常 |
 | 远程主机 sshd | 标准 OpenSSH（Linux / 超算 / Windows） | ✅ 密钥认证；✅ 密码认证（Windows 用系统 OpenSSH 原生 `SSH_ASKPASS`，零依赖、助手自动落在纯 ASCII 目录；POSIX 需本机 `sshpass`） |
 | 远端操作系统 | Linux / 超算（POSIX shell + GNU 工具） | ✅ 全部能力 |
 | 远端操作系统 | **Windows**（OpenSSH 服务，默认 shell = cmd.exe） | ✅ 文件面板的列举 / 读写 / 重命名 / 删除 / 新建、`fs.readPage` 分页预览、图片等媒体字节、上传、`@` 引用索引与搜索，以及 `remote_ssh_exec` / `ls` / `cat` / `glob` / `grep` / `write` / `mkdir` / `rm` / `mv` 等模型工具：远端命令改走 `powershell -EncodedCommand`，帧格式与 POSIX 分支同构。每条命令一次一次性连接（不复用连接）。⚠️ **不支持** `sync` / `push`（tar-over-ssh 依赖 GNU tar 与 POSIX shell，显式拒绝）与 Git 面板；只识别默认 shell 为 **cmd.exe** 的远端；「停止」只断开本地 ssh，不保证终止远端进程 |
@@ -308,7 +309,7 @@ dsh plugin --profile <name> remove @zhangfengshun/dsh-remote-ssh
 | 大文件读取被截断 | 单文件读取上限 4MB、下载池化路径约 6.29MB（更大自动回落一次性连接）；用 `remote_ssh_exec` + `head`/`tail` 分段处理 |
 | **远程工作区会话里，本机绝对路径读不到、写/删落在远端；或者远端绝对路径（`/mnt/...`、`/tmp/x.log`）一律打不开** | **2.4.30 起已修复（issue #26）**。判定"这次请求走不走远端"此前只看**会话 cwd**：会话在远程工作区 → 整条请求都进远端分支。于是 ① 本机绝对路径被推到远端（`<远端根>/Users/...`），读报 `No such file`，**远端恰好有同路径文件时会静默返回另一份文件**，`fs.write` 本机不落盘、`fs.remove`/`fs.rename` 把删除/重命名打到远端；② 远端绝对路径被当成相对路径再拼一次远端根（`<root><root>/...`）。现在按**每条请求路径**的归属决定：镜像成员 → 远端映射；盘符/UNC（含 `C:foo`）→ **本地**，即使会话在远程工作区；`/...` 远端绝对路径 → **原样下发**；相对路径 → 按会话 cwd；同一次请求混用本机与远端/镜像路径 → 明确 `400`（不再猜一侧）。同一版把 `localToRemote()` 那句"镜像之外按相对路径处理"的兜底从 `debug` 提到 `warn`（真被触发说明又出现同类误判） |
 | **「添加工作区」→「📁 本地目录」tab 一打开就报「path 为必填项」，目录树空、无法添加本地工作区** | **2.4.31 起已修复（issue #27）**：这是 2.4.27 为修 issue #25 引入 `localPathOf()` 时误伤的 —— 弹窗首次打开会**按设计**发空路径（语义是「打开主目录」，`lib/client.js` 有注释、`localListDir()` 也有 `homedir()` 兜底），而空路径被一律判 400。现在只放行「无会话 cwd + 空路径 + `fs.tree` 这个只读方法」；**写操作、相对路径、其它方法一律照旧报错**。临时绕过：在路径栏手填完整本地绝对路径再点「打开」 |
-| **远程工作区里点「预览」报「文件不存在，可能已被移动或删除」，同一路径右键下载却正常** | **2.4.35 起已修复（issue #29）**。内置预览取内容不走本插件的 HTTP 路由，而是进程内的 workspace-file RPC → `ctx.fs`，而 `ctx.fs` 的根是**本地镜像** —— 镜像里没有的文件必然 not-found（这就是 #15「read 仍读镜像」的另一面）。现在 `ctx.fs` 的读方法有一层影子：**本地有就照旧读本地，本地没有才回远端取**；远端也没有时仍按原样报不存在。仍未覆盖：远端被改动而镜像里也有旧版本时，读到的仍是镜像那份；远端文件变更不触发实时刷新 |
+| **远程工作区里点「预览」报「文件不存在，可能已被移动或删除」，同一路径右键下载却正常** | **2.4.35 起已修复（issue #29）**。内置预览取内容不走本插件的 HTTP 路由，而是进程内的 workspace-file RPC → `ctx.fs`，而 `ctx.fs` 的根是**本地镜像** —— 镜像里没有的文件必然 not-found（这就是 #15「read 仍读镜像」的另一面）。现在 `ctx.fs` 的读方法有一层影子：**本地有就照旧读本地，本地没有才回远端取**；远端也没有时仍按原样报不存在。**DSH 0.4 另有内置「文件」页签**：其预览走 `workspaceFiles`，2.4.70 起对远程工作区**始终读远端**（见[已知限制](#已知限制)）。仍未覆盖：远端被改动而镜像里也有旧版本时，agent `read` 仍读镜像那份；远端文件变更不触发实时刷新 |
 | **升级到 2.4.35 后所有技能消失（`skill` 报 unknown / 系统提示里没有技能目录）** | **2.4.36 起已修复（issue #30，2.4.35 的回归）**。2.4.35 的读影子层在"本地不存在"时会回远端取，而路径**不在任何远程镜像里**时把本地原本的 not-found 换成了中文 `FS_IO_ERROR`；`dsh-skill-filesystem` 只认 `FS_NOT_FOUND / ENOENT / FS_NOT_DIRECTORY` 为"根不存在"，于是项目级技能根（`<cwd>/.dsh/skills`，绝大多数项目没有）一列就崩，整份技能目录一条都不注入。现在"远端也拿不到"一律退回本地原始错误（新内部码 `NO_MIRROR`），语义与 2.4.34 一致；远端确有内容才出现的二进制/过大/取消错误照旧透出。临时绕过：回退到 2.4.34 |
 | **与远程工作区同名的本地项目被打上地球角标（🌐）** | **2.4.37 起已修复（issue #31）**。角标是客户端按「工作区行」贴的 DOM 装饰，旧实现只按**标题文本**认行 —— 本地项目与远程工作区同名时文本一样，于是本地那个也被标上。现在改用壳层自带的行键 `data-row-key="workspace:<原生工作区 id>"` 精确对齐（宿主侧把该 id 存进工作区记录 `shellWorkspaceId`，老记录按镜像路径自动回填）；标题匹配只作为旧壳层回退，且同名行不止一行时都不标；升级前误标的行会被自动摘掉 |
 
@@ -333,7 +334,8 @@ Shell wrapper（`~/.dsh/remote-ssh/dsh-remote-shell[.cmd]`）检测工作区 `.r
 已知限制：
 
 - 集成终端（`ssh -tt`）与远端其它进程改动的文件依赖 TTL + 复验兜底，最多 **5 秒**陈旧；
-- **镜像是"本地优先"的读影子（2.4.35 起，issue #29）**：`ctx.fs` 的读方法（`stat` / `lstat` / `resolve` / `readText` / `streamText` / `readBytes` / `readByteRange` / `listDir`）现在**本地有就照旧读镜像，镜像里没有才回远端取**（内置预览、agent 的 `read` 都因此能读到只在远端存在的文件）。两点仍未覆盖：① 文件在远端被其它人改动、而镜像里也有旧版本时，读到的仍是**镜像那份**（本地优先；用 `remote_ssh_sync` 重拉镜像即最新）；② 远端文件的变更**不会**触发实时刷新（`ctx.fs.watch` 对远端影子是空实现），预览不会自动跟新；另外远端整文件读受 4 MiB 单次上限约束；
+- **镜像是"本地优先"的读影子（2.4.35 起，issue #29）**：`ctx.fs` 的读方法（`stat` / `lstat` / `resolve` / `readText` / `streamText` / `readBytes` / `readByteRange` / `listDir`）现在**本地有就照旧读镜像，镜像里没有才回远端取**（agent 的 `read` 与旧版预览都因此能读到只在远端存在的文件）。两点仍未覆盖：① 文件在远端被其它人改动、而镜像里也有旧版本时，读到的仍是**镜像那份**（本地优先；用 `remote_ssh_sync` 重拉镜像即最新）；② 远端文件的变更**不会**触发实时刷新（`ctx.fs.watch` 对远端影子是空实现），预览不会自动跟新；另外远端整文件读受 4 MiB 单次上限约束；
+- **DSH 0.4 内置「文件」页签（`workspaceFiles`）对远程工作区始终取远端（2.4.70 起）**：列表 / 文本分页预览 / 二进制读取 / 搜索都不受上面「本地优先读影子」影响，也不需要 dsh-better-sidebar；`changes` 不接管 —— 远端目录没有实时刷新，镜像根只 watch 本地镜像。搜索基于远端 `find`：会剪掉常见噪声目录（`node_modules` / `.git` 等）、**不应用 `.gitignore` 规则**（`respectGitignore` 不生效），`includeHidden` 与排除名单生效；文本预览按 256 KiB 惰性分块、大二进制整读按 2 MiB 分块，单次字节窗口仍受上游 `maxBytes`（默认 2 MiB）限制；
 - `/sidebar/file` 下载池化路径有效上限约 **6.29MB**，更大文件自动退回一次性连接下载（可成功，多一次重连开销）；
 - 二进制内容伪装成文本扩展名时会多一次 base64 回退往返（结果正确）。
 

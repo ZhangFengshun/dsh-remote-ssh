@@ -561,8 +561,10 @@ console.log('D · 接线')
   check(/installFsReadBridge\(svc, \{ reader: fsReader, log: ctx\.logger \}\)/.test(src), '读桥接到 fsReader')
   check(/const fsReader = makeMirrorFsReader\(\{/.test(src), 'fsReader 由 makeMirrorFsReader 建（依赖可注入）')
   check(/runner: runPooled/.test(src), 'runner 用池化会话（连接复用，不额外开连接）')
-  check(/const hit = findMirrorRoot\(absPath\);/.test(src) && /const remotePath = localToRemote\(absPath, hit\.root, hit\.info\.remotePath\)/.test(src),
-    '镜像路径 → 远端路径用既有的 findMirrorRoot + localToRemote（不另造映射）')
+  check(/function resolveRemoteMirror\(absPath\)/.test(src) && /const hit = resolveRemoteMirror\(absPath\);/.test(src)
+    && /const remotePath = localToRemote\(abs, hit\.root, hit\.info\.remotePath\)/.test(src)
+    && /hit = findMirrorRoot\(abs\)/.test(src) && /hit = remoteWorkspaceForPath\(abs\)/.test(src),
+    '镜像路径 → 远端路径用既有的 findMirrorRoot/remoteWorkspaceForPath + localToRemote（不另造映射；2.4.70 起统一由 resolveRemoteMirror 供读桥与 workspaceFiles 桥）')
   check(/listDir: remoteListDir/.test(src), '远端列举复用 remoteListDir（命中 treeCache，不多花往返）')
   check(/if \(restoreFsRead\) \{ try \{ restoreFsRead\(\); \}/.test(src), '清理时恢复读方法')
   check(/读方法不可包装/.test(src), '不可包装时留一条 warn（可诊断）')

@@ -314,11 +314,11 @@ console.log('D. 保存与上传两处调用点（源码形状）')
 
   // 读影子层：agent 的 read / glob 读「镜像里没有的远端文件」时走这里（进程内 ctx.fs 的回退读取器）
   const rd = grab(src, 'function makeMirrorFsReader')
-  check(/buildRemoteEntryCommand\(hit\.remotePath, await isWinRemote\(hit\.profile\)\)/.test(rd) &&
+  check(/buildRemoteEntryCommand\(hit\.remotePath, await isWinRemote\(hit\.profile\), follow\)/.test(rd) &&
     /buildReadCommand\(hit\.remotePath, false, await isWinRemote\(hit\.profile\)\)/.test(rd) &&
     /buildReadPageCommand\(hit\.remotePath, off, len, await isWinRemote\(hit\.profile\)\)/.test(rd),
     'D10 读影子层：stat / readWhole / readRange 都带 win（守卫 E 在 2.4.53 上抓出的第三处漏网）')
-  check(/if \(win\) return winEntryScript\(path\);/.test(grab(src, 'function buildRemoteEntryCommand')), 'D11 buildRemoteEntryCommand：Windows 走 winEntryScript（同一条 __DSH_FSENTRY__ 协议）')
+  check(/if \(win\) return winEntryScript\(path, follow\);/.test(grab(src, 'function buildRemoteEntryCommand')), 'D11 buildRemoteEntryCommand：Windows 走 winEntryScript（同一条 __DSH_FSENTRY__ 协议）')
 }
 
 // ───────────────── D2. 读影子层在 Windows 远程上的行为 ─────────────────
@@ -369,7 +369,9 @@ console.log('D2. 读影子层（agent 的 read 读镜像里没有的远端文件
 // 且最后一个带 win。这一条守卫在 2.4.53 的源码上又抓出了第三处漏网：读影子层（agent 的 read）的 stat / readWhole / readRange。
 console.log('E. 守卫：读帧构造器的每一次调用都带 win')
 const guard = (text) => {
+  // 2.4.70：buildRemoteEntryCommand 多了可选的第三参 follow（stat 跟随链接语义）
   const need = { ReadPage: 4, Read: 3, Stat: 2, RemoteEntry: 2 }
+  const winIndex = { ReadPage: 3, Read: 2, Stat: 1, RemoteEntry: 1 }
   const splitArgs = (s) => {
     const out = []; let depth = 0; let cur = ''
     for (const ch of s) {
@@ -383,9 +385,10 @@ const guard = (text) => {
   }
   const calls = [...text.matchAll(/build(ReadPage|Read|Stat|RemoteEntry)Command\(((?:[^()]|\([^()]*\))*)\)/g)]
   const bad = calls.filter((m) => {
-    const args = splitArgs(m[2])
-    const last = args[args.length - 1].trim()
-    return args.length !== need[m[1]] || !(/^win[A-Za-z]*$/.test(last) || /isWinRemote\(/.test(last))
+    const args = splitArgs(m[2]).map((a) => a.trim())
+    const countOk = m[1] === 'RemoteEntry' ? (args.length === 2 || args.length === 3) : args.length === need[m[1]]
+    const win = (args[winIndex[m[1]]] || '')
+    return !countOk || !(/^win[A-Za-z]*$/.test(win) || /isWinRemote\(/.test(win))
   }).map((m) => m[0])
   return { total: calls.length, bad: bad }
 }
@@ -410,8 +413,8 @@ console.log('F. 变异控制')
   check(noUp !== src && !/streamWinUpload\(profile, target, req, limit\)/.test(noUp.slice(noUp.indexOf('async function streamRemoteUpload'), noUp.indexOf('let handle;'))),
     '删掉上传分流 → D4 失配')
 
-  const noShadow = src.replace('buildRemoteEntryCommand(hit.remotePath, await isWinRemote(hit.profile))', 'buildRemoteEntryCommand(hit.remotePath)')
-  check(noShadow !== src && guard(noShadow).bad.includes('buildRemoteEntryCommand(hit.remotePath)'), '删掉读影子层 stat 的 win → D10 / E 失配')
+  const noShadow = src.replace('buildRemoteEntryCommand(hit.remotePath, await isWinRemote(hit.profile), follow)', 'buildRemoteEntryCommand(hit.remotePath, follow)')
+  check(noShadow !== src && guard(noShadow).bad.includes('buildRemoteEntryCommand(hit.remotePath, follow)'), '删掉读影子层 stat 的 win → D10 / E 失配')
 
   const noMtime = src.replace('win ? winStatReadScript(remotePath, "stat")\n      : "stat -c\'%s %Y\' " + shellQuotePath(remotePath)', '"stat -c\'%s %Y\' " + shellQuotePath(remotePath)')
   check(noMtime !== src, '变异点存在（remoteMtimeInfo 的分流能删到）')
