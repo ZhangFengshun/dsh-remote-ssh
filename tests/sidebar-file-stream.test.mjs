@@ -357,7 +357,9 @@ try {
     check(media('a.MP4') === 'video/mp4' && media('a.webm') === 'video/webm' && media('a.mp3') === 'audio/mpeg' && media('a.flac') === 'audio/flac', 'F6 媒体容器扩展名映射到 video/*、audio/*（大小写不敏感）')
     check(media('a.html') === 'text/html; charset=utf-8' && media('a.unknown') === 'application/octet-stream', 'F7 原有 html / 未知类型映射未变')
     check(/function streamLocalFileToResponse[\s\S]*?await once\(stream, "open"\)[\s\S]*?await pipeline\(stream, res\)/.test(grab(src, 'async function streamLocalFileToResponse')), 'F8 helper 先等 open 再提交响应头，再用 pipeline 背压写出')
-    check(/^2\.4\.(2[7-9]|[3-9]\d)$/.test(pkg.version), 'F9 package.json 版本形态合法（' + pkg.version + '；发版由维护者决定，本次不代 bump）')
+    // 2.5.0 起版本线从 2.4.x 走到 2.5.x：按 semver 比较下限（不低于 2.4.27）
+    const vp = String(pkg.version).split('.').map(Number)
+    check(vp[0] > 2 || (vp[0] === 2 && (vp[1] > 4 || (vp[1] === 4 && vp[2] >= 27))), 'F9 package.json 版本不低于 2.4.27（' + pkg.version + '；发版由维护者决定，本次不代 bump）')
   }
 } finally {
   await new Promise((r) => server.close(r))

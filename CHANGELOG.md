@@ -2,6 +2,24 @@
 
 本文件的版本号与 `package.json` 的 `version` 保持一致。每个版本对应一个 Cordis Package 快照（`pkg-N`）。
 
+## [2.5.0] — 2027-01-02
+
+### 文档：按 DSH 插件文档规范重新设计 README（中文 `README.md` + 英文 `README_EN.md`），并按当前代码校正全部过时描述
+
+**背景**：用户要求按 DSH 插件项目文档的一般写法、基于当前库的所有功能重新设计 README（先本地修改，确认后再发 2.5.0）。旧 README 自 2.4.x 早期一路增量追加，存在过时与重复：功能表写「13 个 `remote_ssh_*` 工具」（实际 16 个）、终端写「仅密钥认证」（2.4.46 起支持密码）、原理只列 9 个 `fs.*` 路由（现为 11 个 + 24 个 `git.*`）、better-sidebar 适配只到 0.28（现到 0.37）、`remote_ssh_write` 写成「原子写入」（实为覆盖写、单次上限 4 MiB）、`/sidebar/file` 上限写成约 6.29MB（实际池化上限约 6.29 MiB、硬上限 64 MiB）、故障排查约 35 行多数为「已修复于 2.x」的历史条目、更新日志一行还停在 2.4.3。
+
+**改法（仅文档 + 版本守卫测试；`lib/index.js`、`lib/client.js`、`cordis.patch.yml` 未改）**：
+- **DSH 文档规范**（对照上游 `docs/cookbook/adding-a-package.md` §4/§5、`.agents/skills/dsh-doc-writing` 的 `package-bundle` 模板与官方包 README 示例）：开头 YAML front matter（`description` 说明本页覆盖什么 / 何时读，`kind: "package-bundle"` —— 本包含 `dsh.bundle.patch`）；`# @zhangfengshun/dsh-remote-ssh` → 语言切换 → `## 概述`（4 句）→ `## 目录`（使用本插件 / 了解实现 / 模型与限制 / 元信息 四组）→ `-----`；章节前显式 `<a id="..."></a>` 锚点（22 个，目录 32 条链接全部命中）；结尾按规范顺序 `## 模型体验`（`#### 模型看到什么` / `#### Token 影响` / `#### KV Cache 影响`，分工具注册、写回桥与镜像目录、`@` 补全三条）→ `## 已知限制与暂缓事项` → `### 开发备注`（`<details>` 折叠）；元信息（更新日志、许可证、`## ❤️ 七夕快乐`）在最后。
+- **新章节结构**（两份文件章节一一对应，各 614 行）：概述 · 目录 · 功能特性 · 截图 · 安装 · 快速上手 · 远程文件（内置「文件」页签 / dsh-better-sidebar 集成 / 远程工作区与本地镜像 / 路径归属规则）· 远程终端 · 模型工具（工具一览 / 调用示例 / 单文件传输）· 写回桥与镜像同步 · `@` 文件引用补全 · 命令超时与恢复 · 设置与配置（设置页 / SSH 配置继承 / 环境变量 / 数据与文件位置）· 兼容性 · 安全与隐私 · 工作原理 · 缓存与一致性 · 故障排查 · 模型体验 · 已知限制与暂缓事项 · 开发备注 · 更新日志 · 许可证 · 七夕快乐。
+- **按当前代码校正**：16 个 `remote_ssh_*` 工具；终端密钥与密码 / `keyboard-interactive` 都可用（每个新终端输一次）并写清 node 解析顺序与落地目录；better-sidebar 0.15 – 0.37 逐版本适配行（新增 0.34.0 `git.init` / `git.commit-info`、0.36.0 – 0.37.0 `fs.realpath` / `git.repositories` / `git.publish`）；`fs.*` 11 个端点、`git.*` 24 个方法（另有 3 个纯模型端点交上游）；`/sidebar/file` 上限（池化约 6.29 MiB、硬上限 64 MiB、字节缓存 8 MiB/条 30 秒）；编辑器保存 `/remote-ssh/write` 上限 32 MiB（保留 BOM / 行尾、`expectedMtimeMs` 乐观锁、拒绝非 UTF-8）；`remote_ssh_write` 覆盖写、单次上限 4 MiB（纠正旧文「原子写入」）；`remote_ssh_cat` 单次 4 MiB 截断；新增 DSH 0.4.0-rc.1 / 0.4.0-rc.2 实测行；设置页、连接 / 工作区 / 全局偏好字段、12 个环境变量、数据与文件位置表；安全与隐私（凭据只存本机、信任围栏、`-o` 选项）；工作原理（全部路由 / 上下文扩展点 / Windows 通道）；模型体验三条；已知限制 13 条。
+- **故障排查**：保留所有对当前版本仍有意义的条目（约 20 条，含测试守卫要求的原文：`web boot: 1 entry did not activate`、`pending (waiting for service: betterSidebar)`、`patch: entry "better-sidebar" not found`、`keyboard-interactive` / 扫码、`私钥文件不存在`、`Windows 远程上「同步 / 推送」被拒绝`、`默认 shell 是 PowerShell` 等），删去纯历史「已修复于 2.x」考古条目（历史都在本文件）。
+- **保留**：`README.md` = 中文、`README_EN.md` = 英文的文件映射（测试与既有链接依赖）；安装命令 `@2.5.0`；`## ❤️ 七夕快乐` / `## ❤️ Happy Qixi` 原样。
+- **版本守卫测试放宽**（为 2.5.x 及以后版本线不再每次发版手改测试）：`tests/auth-error-diagnostics.test.mjs` C17 `/^2\.4\./` → `/^2\.\d+\./`；`tests/request-path-ownership.test.mjs` C10 `/^2\.4\.\d+$/` → `/^2\.\d+\.\d+$/`；`tests/session-path.test.mjs` C16 与 `tests/sidebar-file-stream.test.mjs` F9 由只认 `2.4.(27+)` 的正则改为 semver 下限比较（`>= 2.4.27`）。
+
+**测试**：全量 **65 文件 / 3594 断言 / 0 失败**（README / README_EN 相关守卫全部通过；另用脚本校验两份 README 的 YAML front matter 可被 `yaml` 解析、22 个锚点与 32 条目录链接全部命中、代码围栏成对、表格列数一致 —— 修掉 peer 范围 `||` 在表格单元格内未转义导致破列的问题）。
+
+**发布范围**：纯文档版本，无运行时代码改动（`lib/index.js` / `lib/client.js` 与 2.4.71 逐字节相同）。
+
 ## [2.4.71] — 2027-01-02
 
 ### 优化：不装 `dsh-better-sidebar` 时的内置「文件」页签 —— 头部显示远端路径、观感向 better-sidebar 靠拢；插件页显示简称「远程 SSH」

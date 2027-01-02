@@ -415,7 +415,9 @@ console.log('\nC. 接线与文档')
   check(fsHandler.includes('resolveSessionPath(raw, pathBase)'), 'C14 fs.trees 逐条归一')
   check(fsHandler.includes('unresolvedPathMessage(raw, pathBase, r.reason)'), 'C15 fs.trees 的失败条目带可读原因（回显原始路径）')
 
-  check(/^2\.4\.(2[7-9]|[3-9]\d)$/.test(pkg.version), 'C16 版本号已升到 2.4.27 或更高（' + pkg.version + '）')
+  // 2.5.0 起版本线从 2.4.x 走到 2.5.x：按 semver 比较下限，不再用只认 2.4.x 的正则
+  const atLeast = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; } return true }
+  check(atLeast(pkg.version, '2.4.27'), 'C16 版本号已升到 2.4.27 或更高（' + pkg.version + '）')
   check(/## \[2\.4\.27\]/.test(changelog), 'C17 CHANGELOG 有 2.4.27 段落')
   check(changelog.includes('issue [#25]'), 'C18 CHANGELOG 引用了 issue #25')
   check(changelog.includes('process.cwd()'), 'C19 CHANGELOG 说明了根因（process.cwd()）')

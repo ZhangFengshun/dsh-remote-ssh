@@ -1,6 +1,6 @@
 {
   "name": "@zhangfengshun/dsh-remote-ssh",
-  "version": "2.4.71",
+  "version": "2.5.0",
   "description": "Open a directory on a remote server or supercomputer over SSH as a DSH workspace: file tree, preview, search, editing and terminal go straight to the remote.",
   "keywords": [
     "dsh",
