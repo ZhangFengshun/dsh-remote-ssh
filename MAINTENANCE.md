@@ -3,6 +3,31 @@
 > 本手册由维护会话于 2026-09-10 从 DSH 归档历史会话中提炼（session d5dc5130 主会话、
 > 996c0822 工程师子会话等），并逐项在当前机器上验证通过。不含任何密钥。
 
+### 2.5.0 发布实据（2027-01-02，用户要求：按 DSH 插件文档的一般写法、基于当前库所有功能重新设计 README，满意后发 v2.5.0）
+
+**来源**：用户先看过 2.4.71 效果（「非常好」），随后要求「按照 dsh 插件项目文档的一般写法并根据当前库的所有功能重新设计这个插件的 readme 文件吧。先不发布只在本地修改，最终我满意以后我们发布一个 v2.5.0 的版本」。本地改完跑完测试后用户确认「满意，发 v2.5.0」。
+
+**做法（纯文档版本 + 4 处版本守卫测试放宽；`lib/index.js`、`lib/client.js`、`cordis.patch.yml` 与 2.4.71 逐字节相同）**：
+- **规范依据**：上游 `deepseek-ai/deepseek-harness` 的 `docs/AGENTS.md`、`docs/cookbook/adding-a-package.md` §4（README 结尾规范顺序：Model Experience 的 `What the model sees` / `Token effect` / `KV Cache effect` → `Known Limitations and Deferred Work`）与 §5（`locale/*.json` 显示元数据）、`.agents/skills/dsh-doc-writing` 的 `package-bundle` 模板与 metadata-links-i18n 参考；安装版 asar 里的官方示例 `dsh-client-ui-sidebar-files/README.zh.md`（front matter `description` + `kind`、`[English](README.md) | 中文`、概述 / 目录 / 锚点 / 开发备注 `<details>`）与 `dsh-plugin-detail/src/document.ts`（读 `locale/<lang>.json` 的 `meta.detail`，否则读包 `README.md`，渲染前 `markdownOf` 去 BOM 与 YAML front matter）。
+- **README.md / README_EN.md 全量重写**（各 613 行，81977 / 88891 字节）：YAML front matter（`description`：本页覆盖什么、何时读；`kind: "package-bundle"` —— 本包含 `dsh.bundle.patch`，按 §4 选 bundle 模板；不加 `name`/`audience`/`tags`）→ 标题 → 语言切换 → `## 概述`（4 句）→ `## 目录`（使用本插件 / 了解实现 / 模型与限制 / 元信息 四组）→ `-----` → 带显式 `<a id="..."></a>` 锚点的章节（22 个锚点、目录 32 条链接全部命中）→ 尾部规范顺序 `## 模型体验`（`#### 模型看到什么` / `#### Token 影响` / `#### KV Cache 影响` × 工具注册 / 写回桥与镜像目录 / `@` 补全）→ `## 已知限制与暂缓事项` → `### 开发备注`（`<details>` 折叠：仓库结构、测试命令与基线、版本纪律、MAINTENANCE/CHANGELOG 指针）→ 更新日志 / 许可证 / `## ❤️ 七夕快乐`（原样保留）。
+- **章节结构**：概述 · 目录 · 功能特性 · 截图 · 安装 · 快速上手 · 远程文件（内置「文件」页签 / dsh-better-sidebar 集成 / 远程工作区与本地镜像 / 路径归属规则）· 远程终端 · 模型工具（工具一览 / 调用示例 / 单文件传输）· 写回桥与镜像同步 · `@` 文件引用补全 · 命令超时与恢复 · 设置与配置（设置页 / SSH 配置继承 / 环境变量 / 数据与文件位置）· 兼容性 · 安全与隐私 · 工作原理 · 缓存与一致性 · 故障排查 · 模型体验 · 已知限制与暂缓事项 · 开发备注 · 更新日志 · 许可证 · 七夕快乐。
+- **按当前代码校正的过时内容**（逐条对 `lib/index.js` / `lib/client.js` 复核）：16 个 `remote_ssh_*` 工具（旧文「13 个」）；终端密钥与密码 / `keyboard-interactive` 都可用（旧文「仅密钥认证」，2.4.46 起已支持密码）；node 解析顺序与远程落地目录；better-sidebar 0.15 – 0.37 逐版本行（补 0.34.0 `git.init` / `git.commit-info`、0.36.0 – 0.37.0 `fs.realpath` / `git.repositories` / `git.publish`）；`fs.*` 11 个端点、`git.*` 24 个方法（`GIT_METHODS`，另 3 个纯模型端点交上游）；`/sidebar/file` 池化约 6.29 MiB（`SESSION_MAX_STDOUT` 8 MiB ÷ base64 4/3）、硬上限 64 MiB（`REMOTE_DOWNLOAD_LIMIT`）、字节缓存 30 秒 / 48 条 / 8 MiB 一条 / 64 MiB 总量；编辑器保存 `/remote-ssh/write` 上限 32 MiB（`REMOTE_WRITE_LIMIT`，保留 BOM / 行尾、`expectedMtimeMs` 乐观锁、拒绝非 UTF-8）；`remote_ssh_write` 实为覆盖写、单次内容上限 4 MiB（`remoteWriteFile` 的 `MAX_BYTES`，纠正旧文「原子写入」）；`remote_ssh_cat` 单次 4 MiB 截断；`remote_ssh_upload` / `download` 上限 4 MiB（`TRANSFER_LIMIT`）；DSH 0.4.0-rc.1 / 0.4.0-rc.2 实测行；连接 / 工作区 / 全局偏好字段与 12 个环境变量（逐个对 `process.env.DSH_REMOTE_SSH_*` 与 `PrefsSchema`）；数据与文件位置（`mirrorBaseDir`、`wrapperDir`、`writeback-mtimes.json`、askpass 落点）；安全与隐私（凭据只存 Config、`.remote-ssh.json` 不含密码、`trustVerdict` / `x-requested-with`、`-o` 选项）；工作原理（全部 `/sidebar/api/*` 与 `/remote-ssh/*` 路由、`API_BASE` 26 个方法、`ctx.fs` 读写桥、`workspaceFiles` 桥、`fileReferences` 包装、`cordis.patch.yml`、Windows 通道）；缓存常量（读 LRU 32 / 列举 64 / TTL 5s / 1 MiB 单条 / 32 MB 总量、字节缓存、git 状态 5s、仓库发现 60s、home 10 分钟、`@` 索引 60s、会话空闲 30 分钟、预热 2s）。
+- **故障排查**：保留对当前版本仍有意义的约 20 条（测试守卫要求的原文全部保留：`web boot: 1 entry did not activate`、`pending (waiting for service: betterSidebar)`、`patch: entry "better-sidebar" not found`、`keyboard-interactive` / 扫码、`私钥文件不存在`、`Windows 远程上「同步 / 推送」被拒绝`、`默认 shell 是 PowerShell`、`Git 面板`、`一次性连接`、`SIGHUP` 等），删去纯历史「已修复于 2.x」考古条目（历史都在 CHANGELOG）。
+- **版本守卫测试放宽**（2.5.x 起不再每次发版手改测试）：`tests/auth-error-diagnostics.test.mjs` C17 `/^2\.4\./` → `/^2\.\d+\./`；`tests/request-path-ownership.test.mjs` C10 `/^2\.4\.\d+$/` → `/^2\.\d+\.\d+$/`；`tests/session-path.test.mjs` C16 与 `tests/sidebar-file-stream.test.mjs` F9 由只认 `2.4.(27+)` 改为 semver 下限比较（`>= 2.4.27`）。
+- **版本与文档同步**：`package.json` `2.4.71` → `2.5.0`；两份 README 安装命令由 `@2.4.71` 改为 `@zhangfengshun/dsh-remote-ssh@2.5.0`、更新日志节改述 2.5.0；`CHANGELOG.md` 顶部新增 `## [2.5.0] — 2027-01-02` 条目。
+
+**测试**：全量 **65 文件 / 3594 断言 / 0 失败**（`node tests/run-all.mjs`，Git Bash 前置 `export PATH="/c/Windows/System32:/c/Windows:$PATH"`）。另用脚本校验：两份 README 的 YAML front matter 可被 `yaml` 解析（仅 `description` + `kind` 两键）、22 个锚点与 32 条目录链接全部命中、代码围栏成对（各 26 个）、表格列数一致（修掉 DSH 前置要求表 peer 范围 `||` 在单元格内未转义导致破列的问题——GFM 表格里代码段内的 `|` 也要写成 `\|`）；文件头无 BOM、无乱码样本；`git diff -- lib/index.js lib/client.js` 为 0 行。
+
+| 项 | 值 |
+| --- | --- |
+| 提交 | release `9e91191`（8 文件 +918/−382：README.md / README_EN.md / CHANGELOG.md / package.json + 4 个测试文件） |
+| npm tarball | shasum `b7a2ed912239335305b87a46ef67dc1e7a150e61`（回下载 sha1 == shasum）；integrity `sha512-t8SJukM48dwKwvwiTGkkTEPWT3qkNYn4RHFFGNdY04DOIsxniIlsDMowfPt0NVi0j1//v4aJnb4NkL2zFghm/w==`；package size 430.5 kB / unpacked 1.3 MB / 10 files；版本级 URL（`@zhangfengshun%2Fdsh-remote-ssh/2.5.0`，`Cache-Control: no-cache`）轮询第 10 次（约 2.5 分钟）200；`dist-tags.latest=2.5.0`；packument `readme` = 新中文 README（81992 字节，含 `## 概述`）；解包 10 个文件与仓库逐字节一致（`lib/index.js` SHA256 `f8ce2a0a…`、`lib/client.js` `d13e8edb…`，与 2.4.71 相同） |
+| tag / Release | `v2.5.0`（annotated `192f8727…`，指向 `9e91191`），`releases/latest` = `v2.5.0`（正式版发布未带 `--latest=false`）；main 与 tag 已推送 |
+| CI | `tests` run **53256346225 success**（head `9e91191`） |
+| 回帖 | 无（用户请求，非 GitHub issue） |
+
+**这次的备注**：① 本机 `curl` 访问 `www.npmjs.com` 页面返回 403、`github.com/.../releases/tag/v2.5.0` 返回 000（直连 HTML 被挡），因此网页 URL 未单独核实，改以注册表 API、`gh api releases/latest`、`gh run view` 与回下载比对为准；② npmjs.com 的 README 渲染器是否吞掉开头 YAML front matter 未在浏览器里实测（DSH 插件详情 `markdownOf` 会剥掉、GitHub 不显示；DSH 官方 npm 包 README 同样带 front matter，按约定保留）；③ DSH 插件详情只读包内 `README.md`（中文版），英文界面想显示英文详情需在 `locale/en.json` 加 `meta.detail` 指向单独文档 —— 本次未做。
+
 ### 2.4.71 发布实据（2027-01-02，用户本地对比反馈：内置文件页签头部显示本地镜像路径、观感不及 better-sidebar；插件页名字太长）
 
 **来源**：用户停用 `dsh-better-sidebar` 用 2.4.70 内置「文件」页签（已能列出远端文件）后发来两张截图对比：① 内置页签头部显示 `C:\Users\Administrator\.dsh\remote-workspaces\wmydvef81c7ti`（本地镜像路径，看不出是远端）；② 观感明显不如 better-sidebar（没有常驻搜索框、灰色文件夹图标、行距紧）。随后又贴插件管理页截图：「此外我希望这个地方显示的名字简单一点」——页面把插件名显示为完整 npm 包名 `@zhangfengshun/dsh-remote-ssh` 与一大段英文描述。
